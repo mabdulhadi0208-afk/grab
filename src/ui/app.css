@@ -24,7 +24,10 @@
   --noir: #15130f; --on-noir: #f4efe5; --noir-2: rgba(244, 239, 229, .66); --noir-line: rgba(244, 239, 229, .18);
   --ok: #1f6b52; --bad: #a8323f; --bad-fill: #a8323f; --warn: #8a5f1f;
   --r: 8px; --r-s: 4px; --pad: 44px;
-  --ease: cubic-bezier(.2, .8, .2, 1); --flow-t: .42s;
+  --ease: cubic-bezier(.2, .8, .2, 1); --flow-t: .45s;
+  /* 2.2.1 (the owner: "make the flow hover slower so you can see it in action"): in over --flow-in, out over --flow-out;
+     labels, icons and key caps flip at about 30% of the fill (--flow-flip-at) over --flow-flip */
+  --flow-in: .7s; --flow-out: .45s; --flow-flip: .25s; --flow-flip-at: .21s;
   color-scheme: light;
 }
 .dark {
@@ -168,7 +171,7 @@ input:focus-visible { outline: none; }
 .btn.big { height: 44px; padding: 0 22px; font-size: 13.5px; }
 .btn.icon { width: 34px; padding: 0; }
 .btn.big.icon { width: 44px; }
-.btn-solid { color: #fff; background: var(--accent-fill); box-shadow: none; }
+.btn-solid { color: var(--on-solid); background: var(--solid); box-shadow: none; }   /* 2.2.1 (audit F-01): the family's primary is ink, like Lumen, Surge and Drop */
 .btn-ghost { box-shadow: none; color: var(--fg2); }
 .btn-get { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); min-width: 64px; }
 .btn-ok { background: var(--bg2); box-shadow: none; min-width: 64px; }
@@ -191,19 +194,21 @@ input:focus-visible { outline: none; }
 .btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i, .tg, .lnk-b {
   position: relative; overflow: hidden; isolation: isolate;
   --flow: var(--solid); --flow-fg: var(--on-solid);
-  transition: color var(--flow-t) var(--ease), box-shadow var(--flow-t) var(--ease);
+  transition: color var(--flow-flip) var(--ease), box-shadow var(--flow-flip) var(--ease);
 }
 .btn::before, .chip::before, .seg-b::before, .nav-btn::before, .clear::before, .ctx-i::before, .lnk-b::before {
-  content: ""; position: absolute; z-index: -1; left: var(--fx, 50%); top: var(--fy, 100%); width: 230%; aspect-ratio: 1; min-width: 110px; border-radius: 50%;
-  background: var(--flow); pointer-events: none; transform: translate(-50%, -50%) scale(0); transition: transform var(--flow-t) cubic-bezier(.2, .8, .2, 1);
+  /* 2.2.1 (the Koi giant-disc bug): sized from the control's own box. app.js sets --fd to twice the way from the pointer
+     to the farthest corner, so the circle just covers the control; the control clips it (overflow: hidden above) */
+  content: ""; position: absolute; z-index: -1; left: var(--fx, 50%); top: var(--fy, 100%); width: var(--fd, 230%); aspect-ratio: 1; border-radius: 50%;
+  background: var(--flow); pointer-events: none; transform: translate(-50%, -50%) scale(0); transition: transform var(--flow-out) cubic-bezier(.2, .8, .2, 1);
 }
-.btn:hover::before, .chip:hover::before, .seg-b:hover::before, .nav-btn:hover::before, .clear:hover::before, .ctx-i:hover::before, .ctx-i.kb::before, .lnk-b:hover::before { transform: translate(-50%, -50%) scale(1); }
+.btn:hover::before, .chip:hover::before, .seg-b:hover::before, .nav-btn:hover::before, .clear:hover::before, .ctx-i:hover::before, .ctx-i.kb::before, .lnk-b:hover::before { transform: translate(-50%, -50%) scale(1); transition-duration: var(--flow-in); }
 .btn:hover, .chip:hover, .seg-b:hover, .nav-btn:hover, .clear:hover, .ctx-i:hover, .ctx-i.kb, .lnk-b:hover { color: var(--flow-fg); }
 .btn:hover { box-shadow: inset 0 0 0 1px var(--flow); }
 /* which colour flows into what */
 .btn-solid, .btn-get, .btn.prog { --flow: var(--solid); --flow-fg: var(--on-solid); }
 .btn-get:hover { box-shadow: inset 0 0 0 1px var(--solid); }
-.btn-solid { --flow: var(--solid); }
+.btn-solid { --flow: var(--accent-fill); --flow-fg: #fff; }
 .btn-ok, .btn-ghost, .nav-btn, .clear, .ctx-i { --flow: var(--bg3); --flow-fg: var(--fg); }
 .btn-ghost:hover, .btn-ok:hover { box-shadow: none; }
 .nav-btn.active { --flow: var(--accent-fill); --flow-fg: #fff; }
@@ -487,3 +492,15 @@ body[data-motion="off"] .spinner, body[data-motion="off"] .dl.indet .bar i, body
 .hero + .list { border-top: 0; }
 /* the label always takes the flow's contrast colour while the fill is in, whatever colour it starts in */
 html body :is(.btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i):hover, html body .ctx-i.kb { color: var(--flow-fg); }
+/* 2.2.1: the label, icons and key caps flip at about 30% of the slower fill, so they read the whole way in */
+html body :is(.btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i, .lnk-b):hover, html body .ctx-i.kb { transition-delay: var(--flow-flip-at); }
+:is(.btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i, .lnk-b) :is(svg, kbd, em, small, i, b, span) { transition: color var(--flow-flip) var(--ease), opacity var(--flow-flip) var(--ease), box-shadow var(--flow-flip) var(--ease), background-color var(--flow-flip) var(--ease); }
+:is(.btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i, .lnk-b):hover :is(svg, kbd, em, small, i, b, span) { transition-delay: var(--flow-flip-at); }
+/* 2.2.1 interface sounds: the volume and the switch in Settings */
+.snd { display: flex; align-items: center; gap: 14px; }
+.snd input[type=range] { width: 120px; accent-color: var(--accent); }
+.snd input[type=range]:disabled { opacity: .4; }
+/* 2.2.1 (the Koi giant-disc bug, found here too): .chip, .seg-b and .ctx-i start with `all: unset` AFTER the flow rule above,
+   which took their position, overflow and isolation away, so their fill spread past them. Every flow control clips its
+   own fill, whatever comes before (scripts/ui-test.js checks it with a pixel diff on every screen). */
+:is(.btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i, .lnk-b) { position: relative; overflow: hidden; isolation: isolate; }

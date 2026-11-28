@@ -68,15 +68,21 @@
   if (window.Jelly) Jelly.init({ press: '.btn, .chip, .seg-b, .nav-btn, .clear, .tg, .ctx-i' });
 
   // ---------- the flow hover: the fill grows from where the pointer came in and leaves where it went out ----------
-  const FLOW = '.btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i';
+  const FLOW = '.btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i, .lnk-b';
   const flowAt = (e) => {
     const t = e.target && e.target.closest ? e.target.closest(FLOW) : null;
     if (!t || (e.relatedTarget && t.contains(e.relatedTarget))) return;
-    const r = t.getBoundingClientRect();
-    t.style.setProperty('--fx', Math.round(e.clientX - r.left) + 'px'); t.style.setProperty('--fy', Math.round(e.clientY - r.top) + 'px');
+    const r = t.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    // 2.2.1: the circle is sized from the control's own box: twice the way to its farthest corner, so it just covers it
+    t.style.setProperty('--fx', Math.round(x) + 'px'); t.style.setProperty('--fy', Math.round(y) + 'px');
+    t.style.setProperty('--fd', Math.ceil(2 * Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y)) + 2) + 'px');
   };
   document.addEventListener('pointerover', flowAt, { passive: true });
   document.addEventListener('pointerout', flowAt, { passive: true });
+  // 2.2.1 (the owner: "also add hover and click sounds to every site and app"): soft interface sounds (uisounds.js, the same
+  // in Drop, Surge and Grab). On by default; Settings, Interface sounds.
+  S.sounds = store.get('grab-sounds', true); S.soundVol = store.get('grab-sound-vol', 0.7);
+  if (window.UISounds) UISounds.init({ hover: FLOW, press: FLOW + ', .tg, .card, .rowi, [data-open]', enabled: () => S.sounds !== false, volume: () => S.soundVol });
 
   // ---------- section mastheads: an eyebrow, a serif title, a lead; Discover's is a noir cover ----------
   function hero({ glyph, icon, eye, chip, title, lead, extra = '', cls = '', back = false }) {
@@ -171,7 +177,7 @@
       return `<button class="btn prog${pct == null ? ' indet' : ''}${cls}" data-act="${id}" data-do="cancel" data-job="${j.id}" title="Cancel"><i class="fill" style="transform:scaleX(${(pct || 0) / 100})"></i><span>${esc(label)}</span><i class="x">${I.x}</i></button>`;
     }
     if (j && j.state === 'needs-quit') return `<button class="btn btn-warn${cls}" data-act="${id}" data-do="quit" data-job="${j.id}" title="${esc(j.msg)}">Quit and install</button>`;
-    if (j && j.state === 'error') return `<button class="btn btn-bad${cls}" data-act="${id}" data-do="${j.verb === 'update' ? 'update' : 'get'}" title="${esc(j.msg)}">${I.up}Retry</button>`;
+    if (j && j.state === 'error') return `<button class="btn btn-bad${cls}" data-act="${id}" data-do="${j.verb === 'update' ? 'update' : 'get'}" title="${esc(j.msg)}" aria-label="${esc('Did not finish: ' + (j.msg || 'try again'))}">${I.up}Failed, retry</button>`;
     if (updateFor(it.id) && !(j && j.state === 'done' && j.verb !== 'uninstall')) return `<button class="btn btn-solid${cls}" data-act="${id}" data-do="update">${I.up}Update</button>`;
     if (isInstalled(it)) return isMac() ? `<button class="btn btn-ok${cls}" data-act="${id}" data-do="open">Open</button>` : `<button class="btn btn-ok${cls}" data-act="${id}" data-do="detail">${I.check}Installed</button>`;
     // paid apps: the developer's stated trial if there is one, otherwise Buy (opens the developer's website)
@@ -280,7 +286,7 @@
     const todo = p.items.filter(grabbable);
     setView(hero({ glyph: GLYPH.box, icon: I.box, eye: 'Starter pack', chip: plural(p.items.length, 'app'), seed: p.id, back: true,
       title: esc(p.name), lead: `${esc(p.blurb)}. Every app straight from its developer, in one click.`,
-      extra: `<div class="hero-acts"><button class="btn btn-solid big" data-pack-all="${esc(p.id)}"${todo.length && !S.busy.has('pack:' + p.id) ? '' : ' disabled'}>${I.dl}${todo.length ? `Get all ${todo.length}` : 'All installed'}</button></div>` })
+      extra: `<div class="hero-acts"><button class="btn btn-solid big" data-pack-all="${esc(p.id)}"${todo.length && !S.busy.has('pack:' + p.id) ? '' : ' disabled'}>${I.dl}${todo.length ? `Get the ${todo.length} missing` : 'All installed'}</button></div>` })
       + `<div class="sec-h"><h2>In this pack</h2></div><div class="grid">${p.items.map(cardHTML).join('')}</div>`, 'pack|' + p.id);
   }
 
@@ -323,7 +329,7 @@
     $$('#inst-list .rowi').forEach(r => { r.hidden = !!v && !(($('.name', r) || {}).textContent || '').toLowerCase().includes(v); if (!r.hidden) shown++; });
     const none = $('#inst-none'); if (none) none.hidden = shown > 0;
   }
-  document.addEventListener('input', (e) => { if (e.target.id === 'inst-filter') { S.instFilter = e.target.value; applyInstFilter(); } if (e.target.id === 'saved-filter') { S.savedFilter = e.target.value; applySavedFilter(); } });
+  document.addEventListener('input', (e) => { if (e.target.id === 'snd-vol') { S.soundVol = Math.max(0.05, Math.min(1, +e.target.value / 100)); store.set('grab-sound-vol', S.soundVol); return; } if (e.target.id === 'inst-filter') { S.instFilter = e.target.value; applyInstFilter(); } if (e.target.id === 'saved-filter') { S.savedFilter = e.target.value; applySavedFilter(); } });
   function applySavedFilter() {
     const v = (S.savedFilter || '').trim().toLowerCase();
     let shown = 0;
@@ -399,7 +405,7 @@
     const list = S.savedItems.filter(it => S.saved.has(it.id));
     if (!list.length) { setView(top(S.saved.size) + (S.cat.ready ? emptyHTML({ glyph: GLYPH.heart, orb: heart(false), title: 'Saved apps are not in the catalog', text: 'They may have been renamed or removed by their developer.' }) : loadingHTML()), 'saved'); return; }
     const todo = list.filter(grabbable);
-    setView(top(list.length, `<div class="hero-acts"><button class="btn btn-solid big" data-saved-all${todo.length && !S.busy.has('saved') ? '' : ' disabled'}>${I.dl}${todo.length ? `Get all ${todo.length}` : 'All installed'}</button></div>`)
+    setView(top(list.length, `<div class="hero-acts"><button class="btn btn-solid big" data-saved-all${todo.length && !S.busy.has('saved') ? '' : ' disabled'}>${I.dl}${todo.length ? `Get the ${todo.length} missing` : list.every(it => isInstalled(S.items.get(it.id) || it)) ? 'All installed' : 'Nothing to get now'}</button></div>`)
       + `<div class="sec-h"><h2>Your list</h2><span class="sub">${plural(list.length, 'app')}</span><span class="sp"></span>${list.length > 6 ? `<input class="filt" id="saved-filter" placeholder="Filter saved apps" autocomplete="off" spellcheck="false" value="${esc(S.savedFilter)}">` : ''}</div><div class="grid" id="saved-grid">${list.map(cardHTML).join('')}</div><div class="empty" id="saved-none" hidden><div class="e-title">No saved app matches</div><div class="e-tx">Try another name.</div></div>`, 'saved');
     applySavedFilter();
   }
@@ -408,6 +414,7 @@
     setView(hero({ eye: 'Grab', chip: 'v' + esc(S.info.version || ''), title: 'Settings', lead: 'Light or dark, how lively Grab feels, and everything it keeps for you.' })
       + `<div class="set-card"><h3>Look and feel</h3>
         <div class="set"><div><b>Appearance</b><span>Follow your ${isMac() ? 'Mac' : 'PC'}, or pick light or dark.</span></div>${seg('appearance', S.appearance, [['system', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']])}</div>
+        <div class="set"><div><b>Interface sounds</b><span>A soft tick when you point at a button and a soft click when you press one.</span></div><div class="snd"><input type="range" id="snd-vol" min="5" max="100" step="5" value="${Math.round(S.soundVol * 100)}" aria-label="Sound volume"${S.sounds ? '' : ' disabled'}><button class="tg${S.sounds ? ' on' : ''}" data-sounds title="Interface sounds"><i></i></button></div></div>
         <div class="set"><div><b>Motion</b><span>Jelly gives every press a small spring. Calm barely bounces. Off keeps everything still.</span></div>${seg('motion', S.motion, [['jelly', 'Jelly'], ['calm', 'Calm'], ['off', 'Off']])}</div></div>
       <div class="set-card"><h3>Apps</h3>
         <div class="set"><div><b>Free apps only</b><span>Hide apps Grab knows cost money.</span></div><button class="tg${S.freeOnly ? ' on' : ''}" data-free title="Free apps only"><i></i></button></div>
@@ -418,7 +425,7 @@
       <div class="set-card"><h3>Grab</h3>
         <div class="set"><div><b>Grab ${esc(S.info.version || '')}</b><span id="upd-line">${esc(updLine())}</span></div><div class="acts" id="upd-acts">${updActs()}</div></div>
         ${isMac() ? `<div class="set"><div><b>App Management</b><span>macOS has to allow Grab to update and remove other apps. <span id="acc-line">${accessLine()}</span></span></div><button class="btn" data-access-sheet>${I.shield}${accessState === 'allowed' ? 'How it works' : 'Turn it on'}</button></div>` : ''}
-        <div class="set"><div><b>What's new</b><span>See what changed in Grab ${esc(WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div></div>`, 'settings');
+        <div class="set"><div><b>What's new</b><span>See what changed in Grab ${esc(WHATS_NEW.release || WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div></div>`, 'settings');
   }
   // the update row in Settings follows the updater live
   function updLine() {
@@ -427,7 +434,7 @@
       ready: `Grab ${v} is downloaded and checked. Restart to switch; it takes a few seconds.`, error: `The last check hit a snag${U.error ? ': ' + String(U.error).slice(0, 80) : ''}.`,
       uptodate: 'You have the latest version. Grab checks for updates by itself.' })[U.status] || 'Updates download in the background and install when you restart.';
   }
-  const updActs = () => U.status === 'ready' ? `<button class="btn btn-solid" data-upd-restart>${I.up}Restart to update</button>` : `<button class="btn" data-upd-check>${I.up}Check for updates</button>`;
+  const updActs = () => U.status === 'ready' ? `<button class="btn btn-solid" data-upd-restart>${I.up}Restart now</button>` : `<button class="btn" data-upd-check>${I.up}Check for updates</button>`;
   function render() {
     $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === S.view));
     if (S.view === 'discover') renderDiscover();
@@ -484,7 +491,6 @@
         <div class="fact"><span>Price</span><span>${it.price === 'paid' ? 'Paid' : it.price === 'sub' ? 'Subscription' : 'No price listed'}</span></div>
         ${it.price ? `<div class="fact"><span>Free trial</span><span>${it.trial ? esc(it.trial.label) : 'None confirmed'}</span></div>` : ''}
         ${isMac() ? `<div class="fact"><span>Downloads from</span><span>${esc(it.host)}</span></div>` : ''}
-        <div class="fact${isMac() ? '' : ' wide'}"><span>ID</span><span>${esc(it.id)}</span></div>
         ${it.deprecated ? '<div class="fact wide warn"><span>Status</span><span>No longer maintained by its developer</span></div>' : ''}
       </div>
       <div class="shield">${I.shield}<div>${shield}</div></div>`;
@@ -518,18 +524,14 @@
     });
   }
   // the What's new sheet shows ONLY this version's changes, once, after Grab updates to it (rewrite it every release)
-  const WHATS_NEW = { version: '2.2', lead: 'A calmer, faster Grab in the family look, with a lot of small things that save you time.', items: [
-    ['A new look', 'Warm paper in light mode, deep ink in dark mode, serif titles and one quiet green. Every button fills with colour from where your pointer comes in.'],
-    ['Right-click any app', 'Get, open, update, save, visit the website, copy its link or move it to the Trash, straight from the list.'],
-    ['Undo', 'Took an app off your saved list or cleared your recent searches by mistake? Undo is right there in the message.'],
-    ['Shortcuts sheet', 'Press ? to see every shortcut. Arrow keys move through apps, Enter opens one, Cmd , opens Settings.'],
-    ['Drop a link on Grab', 'Drag a download link from anywhere onto the window to install it.'],
-    ['Sort and filter', 'Sort installed apps by name or updates first, filter a long saved list, and remove single recent searches.'],
-    ['Export and import', 'Take your saved apps, recent searches and settings to another computer as one small file.'],
-    ['Remembers its window', 'Grab opens at the size and place you left it, and the update card and restart screen are clearer.'],
+  const WHATS_NEW = { version: '2.2', release: '2.2.1', lead: 'A flow you can see, soft sounds, and a lot of small fixes.', items: [
+    ['A flow you can see', 'The colour that fills a button as you point at it flows in slowly enough to watch, and labels stay readable the whole way. The fill always stays inside its button.'],
+    ['Interface sounds', 'Soft sounds when you point at and click buttons (Settings, Interface sounds to turn them off).'],
+    ['Ink buttons', 'The main button in every screen is ink, like the rest of the family, and fills with green as you point at it.'],
+    ['Clearer words', 'Get the 2 missing instead of Get all, Restart now, one row per shortcut, the Downloads count always right, and a failed download says it failed.'],
   ] };
   function whatsNew() {
-    return dialog({ wide: true, eye: "What's new", title: `Grab ${esc(WHATS_NEW.version)}`, lead: WHATS_NEW.lead,
+    return dialog({ wide: true, eye: "What's new", title: `Grab ${esc(WHATS_NEW.release || WHATS_NEW.version)}`, lead: WHATS_NEW.lead,
       body: `<ul class="wn-list">${WHATS_NEW.items.map(([t, d], i) => `<li style="--i:${i}"><i>${String(i + 1).padStart(2, '0')}</i><div><b>${esc(t)}</b>${esc(d)}</div></li>`).join('')}</ul>`,
       buttons: [{ label: "Let's go", cls: 'btn-solid', value: true }] });
   }
@@ -631,6 +633,7 @@
     if (t.dataset.updRestart != null) { $('#self-btn').click(); return; }
     if (t.dataset.savedAll != null) { const todo = (S.savedItems || []).filter(it => S.saved.has(it.id) && grabbable(it)); t.disabled = true; await getMany(todo.map(x => x.id), 'saved', 'Grabbing'); return; }
     if (t.dataset.motion) { setMotion(t.dataset.motion); render(); kick($(`[data-motion="${t.dataset.motion}"]`), 1, 0.6); return; }
+    if ('sounds' in t.dataset) { S.sounds = !S.sounds; store.set('grab-sounds', S.sounds); render(); if (S.sounds && window.UISounds) UISounds.toggle(true); return; }
     if (t.dataset.appearance) { applyAppearance(t.dataset.appearance); render(); return; }
     if (t.dataset.whatsnew != null) { whatsNew(); return; }
     if (t.dataset.updCheck != null) {
@@ -761,7 +764,7 @@
   // ---------- the shortcut sheet ----------
   function shortcutSheet() {
     const m = isMac() ? '\u2318' : 'Ctrl';
-    const K = [[[m, 'K'], 'Search'], [['/'], 'Search'], [[m, '1'], 'Discover'], [[m, '2'], 'Updates'], [[m, '3'], 'Installed'], [[m, '4'], 'Downloads'], [[m, '5'], 'Saved'], [[m, '6'], 'Settings'], [[m, ','], 'Settings'],
+    const K = [[[`${m} K`, '/'], 'Search'], [[m, '1'], 'Discover'], [[m, '2'], 'Updates'], [[m, '3'], 'Installed'], [[m, '4'], 'Downloads'], [[m, '5'], 'Saved'], [[`${m} 6`, `${m} ,`], 'Settings'],
       [['Enter'], 'Open the first result'], [['\u2190', '\u2192'], 'Move between apps'], [['\u2191', '\u2193'], 'Move between rows'], [['Esc'], 'Close or clear'], [['?'], 'This sheet']];
     return dialog({ wide: true, eye: 'Keyboard', title: 'Shortcuts', lead: 'Grab works without the mouse, too. Right-click any app for everything you can do with it.',
       body: `<div class="keys">${K.map(([ks, t]) => `<div><span>${t}</span><span>${ks.map(x => `<kbd>${esc(x)}</kbd>`).join('')}</span></div>`).join('')}</div>`,
@@ -894,6 +897,7 @@
     const prev = S.jobsById.get(j.id);
     S.jobsById.set(j.id, j);
     S.jobsByItem.set(j.itemId, j);
+    badges();   // 2.2.1 (audit G-03): the Downloads count follows every job change
     const became = (st) => j.state === st && (!prev || prev.state !== st);
     if (became('error') && /not permitted|EPERM|App Management/i.test(String(j.msg || ''))) { accessState = 'denied'; accessSheet('Grab could not change an app in Applications because macOS has not allowed it yet.') }
     if (became('done')) {
@@ -932,7 +936,7 @@
       available: ['New version', `Grab ${v}`, 'Ready to download in the background.', 'Download', ''],
       downloading: ['Downloading', `Grab ${v}`, u.size ? `${fmtBytes(u.bytes || 0)} of ${fmtBytes(u.size)}${u.speed ? ' · ' + fmtBytes(u.speed) + '/s' : ''}` : 'Starting the download', '', 'Cancel'],
       unpacking: ['Almost there', `Checking ${v}`, 'Unpacking and verifying the download.', '', ''],
-      ready: ['Ready to install', `Grab ${v}`, 'Downloaded and checked. Restart to switch; it takes a few seconds.', 'Restart to update', ''],
+      ready: ['Ready to install', `Grab ${v}`, 'Downloaded and checked. Restart to switch; it takes a few seconds.', 'Restart now', ''],
       installing: ['Updating', 'Restarting Grab', '', '', ''],
       error: ['Update paused', 'The update hit a snag', u.error ? String(u.error).slice(0, 90) : 'Try again in a moment.', 'Try again', ''],
     }[s];
@@ -948,7 +952,9 @@
     if (u.justUpdated && !S.greeted) {
       S.greeted = true;
       setTimeout(() => toast(`Updated to Grab ${u.justUpdated}`), 900);
-      const vv = String(u.justUpdated).split('.').slice(0, 2).join('.'); if (vv === WHATS_NEW.version && !store.get('grab-seen-' + vv, false)) { store.set('grab-seen-' + vv, true); setTimeout(whatsNew, 1400); }
+      // 2.2.1: a patch shows its own What's new to people who already saw the minor's (keyed by the exact release)
+      const vv = String(u.justUpdated).split('.').slice(0, 2).join('.'), sk = 'grab-seen-' + (WHATS_NEW.release && String(u.justUpdated) === WHATS_NEW.release ? WHATS_NEW.release : vv);
+      if (vv === WHATS_NEW.version && !store.get(sk, false)) { store.set(sk, true); store.set('grab-seen-' + vv, true); setTimeout(whatsNew, 1400); }
     }
   }
   G.onUpdater(renderUpd);
@@ -958,7 +964,7 @@
     if (s === 'error') { G.updCheck().catch(() => {}); return; }
     if (s === 'ready') {
       const live = [...S.jobsById.values()].filter(j => ACTIVE.includes(j.state)).length;
-      if (live && !(await dialog({ ic: '#f59e0b', glyph: GLYPH.dl, icon: I.dl, eye: 'Restart to update', title: 'Still installing', body: `<p class="dlg-tx">Grab is still working on <b>${plural(live, 'app')}</b>. Restarting now stops ${live === 1 ? 'it' : 'them'}, and you would need to grab ${live === 1 ? 'it' : 'them'} again.</p>`, buttons: [{ label: 'Wait', cls: 'btn-ghost', value: false }, { label: 'Restart anyway', cls: 'btn-warn', value: true }] }))) return;
+      if (live && !(await dialog({ ic: '#f59e0b', glyph: GLYPH.dl, icon: I.dl, eye: 'Restart now', title: 'Still installing', body: `<p class="dlg-tx">Grab is still working on <b>${plural(live, 'app')}</b>. Restarting now stops ${live === 1 ? 'it' : 'them'}, and you would need to grab ${live === 1 ? 'it' : 'them'} again.</p>`, buttons: [{ label: 'Wait', cls: 'btn-ghost', value: false }, { label: 'Restart anyway', cls: 'btn-warn', value: true }] }))) return;
     }
     $('#self-btn').disabled = true;
     G.updInstall().catch(() => {});

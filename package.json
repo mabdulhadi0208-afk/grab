@@ -1,14 +1,14 @@
 {
   "name": "grab",
   "productName": "Grab",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Grab: search any app and install it in one click, straight from the official source. No browser, no fake download buttons.",
   "main": "src/main.js",
   "author": "Grab",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node scripts/unit-test.js"
+    "test": "node scripts/unit-test.js && node scripts/sounds-test.js"
   },
   "devDependencies": {
     "electron": "^33.4.11",

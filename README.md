@@ -20,9 +20,9 @@ Grab is part of the Lumen family. Since 2.2 it wears the family's calm Maison lo
 ```
 npm install
 npm start          # run the app
-npm test           # unit tests (no Electron needed)
+npm test           # unit tests and the interface sounds test (no Electron needed)
 xvfb-run -a npx electron scripts/shots.js --no-sandbox   # screenshots of every screen, light and dark, with sample data
-xvfb-run -a npx electron scripts/ui-test.js --no-sandbox # flow-hover contrast on every screen, light and dark, plus the 2.2 features
+xvfb-run -a npx electron scripts/ui-test.js --no-sandbox # flow hover on every screen, light and dark: label contrast, every fill clipped to its control, the 2.2.1 timing and sounds, plus the 2.2 features
 xvfb-run -a npx electron scripts/perf.js --no-sandbox    # first card, section switch and scroll frame times (GRAB_UI=<dir> measures another copy)
 ```
 
