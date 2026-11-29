@@ -114,7 +114,17 @@
   let iconMemT = null;
   function iconRemember(id, url) { if (!id || String(url).startsWith('data:')) return; iconMem[id] = url; clearTimeout(iconMemT); iconMemT = setTimeout(() => { try { localStorage.setItem('grab-icons-v4', JSON.stringify(iconMem)); } catch {} }, 800); }
   // Sources in order: the app's real icon(s), then its own site's logo (main decides if that's allowed and checks it exists).
-  function markReal(box, img) { img.classList.add('real'); box.classList.add('has-real'); }
+  // 2.3.1: an icon that is mostly black (Docker's whale) is marked "ink", so dark surfaces can sit it on a paper plate.
+  // Reads a 12 px copy once; icons from another origin cannot be read and simply keep the soft ring.
+  function inkCheck(box, img) {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 12; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, 12, 12);
+      const d = x.getImageData(0, 0, 12, 12).data; let n = 0, l = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { n++; l += (.2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]) / 255; }
+      if (n > 20 && l / n < .2) box.classList.add('ink');
+    } catch {}
+  }
+  function markReal(box, img) { img.classList.add('real'); box.classList.add('has-real'); if (img.complete) inkCheck(box, img); }
   async function loadChain(box, img, srcs, id) {
     if (!srcs.length) { iconRemember(id, 'none'); return; }
     const src = srcs.shift();
@@ -132,7 +142,7 @@
       box.dataset.h = '1';
       const img = $('img', box); if (!img) continue;
       const p = box.dataset.path, id = box.dataset.id;
-      const setReal = (url) => { img.className = 'real on'; img.src = url; box.classList.add('has-img', 'has-real'); };
+      const setReal = (url) => { img.className = 'real on'; img.onload = () => inkCheck(box, img); img.src = url; box.classList.add('has-img', 'has-real'); };
       if (p) {
         if (realIcons.has(p)) { setReal(realIcons.get(p)); continue; }
         G.icon(p).then(u => { if (u) { realIcons.set(p, u); setReal(u); } else start(); }).catch(() => start());
@@ -642,13 +652,10 @@
     });
   }
   // the What's new sheet shows ONLY this version's changes, once, after Grab updates to it (rewrite it every release)
-  const WHATS_NEW = { version: '2.3', lead: 'Step into every app. Grab 2.3 is the immersive one.', items: [
-    ['App pages you step into', 'Click an app and its tile grows into a full-window page: a big icon, a dark cover and the Get button up front. Esc takes you back into the tile.'],
-    ['Finished, and you can tell', 'A finished install draws a check in its button and plays a soft chime. Installing now shows a calm turning ring instead of a grey button.'],
-    ['Starter packs as collections', 'Packs open on a full-width cover with their apps laid out large, and their cards fan open as you point at them.'],
-    ['Everything glides', 'The selection in the side rail and in every switch slides to where you click, and Installed rows glide into their new order when you sort them.'],
-    ['A new icon', 'Ink and paper, like the rest of the family, with an emerald tray. Apps without an icon get a calm ink monogram.'],
-    ['Headlines that arrive', "Section titles rise in word by word the first time you open them, and What's new opens like a film."],
+  const WHATS_NEW = { version: '2.3', release: '2.3.1', lead: 'A tidy-up for the immersive one: the right numbers, icons you can see, and updates that slide away.', items: [
+    ['The right version, everywhere', 'The side rail and Settings now show the version of Grab you are running. 2.3.0 could still say 2.2.0.'],
+    ['Dark icons you can see', 'On dark covers, like a starter pack or an app page, every icon sits on a soft paper plate, so dark icons such as Docker no longer vanish.'],
+    ['Updates that slide away', 'When an update finishes, its row fades out and the rest of the list glides up into place.'],
   ] };
   function whatsNew() {
     return dialog({ wide: true, film: true, eye: "What's new", title: `Grab ${esc(WHATS_NEW.release || WHATS_NEW.version)}`, lead: WHATS_NEW.lead,
@@ -1038,6 +1045,11 @@
     refreshActions(j.itemId);
     badges();
     if (S.view === 'downloads') patchDownloadRow(j);
+    else if (S.view === 'updates' && became('done') && !still()) {
+      // 2.3.1: the finished row fades out, then the rest glide up into place (FLIP)
+      const row = $$('.list .rowi').find(r => r.dataset.open === j.itemId), go = () => { if (S.view === 'updates') flip('.list .rowi', render); };
+      if (row) { const an = row.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(28px) scale(.98)' }], { duration: 280, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }); an.onfinish = go; an.oncancel = go; } else go();
+    }
     else if ((S.view === 'updates' || S.view === 'installed') && became('done')) render();
   });
 

@@ -8,6 +8,8 @@ const U = require('./util');
 const { prepare, search } = require('./search');
 const { priceOf, trialOf, PACKS } = require('./extras');
 
+// 2.3.1: Grab's own version, from package.json (app.getVersion() is Electron's whenever Grab runs unpackaged)
+const VERSION = (() => { try { return String(require('../package.json').version); } catch { return app.getVersion(); } })();
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
 const backend = IS_MAC ? require('./mac') : require('./win');
@@ -468,7 +470,7 @@ async function appIcon(p) {
 // ---------------- IPC ----------------
 function itemOrThrow(id) { const it = catalog.byId.get(id); if (!it) throw new Error('Unknown app'); return it; }
 
-ipcMain.handle('info', async () => ({ platform: process.platform, arch: process.arch, version: app.getVersion(), winget: IS_WIN ? await hasWinget() : null, dark: nativeTheme.shouldUseDarkColors }));
+ipcMain.handle('info', async () => ({ platform: process.platform, arch: process.arch, version: VERSION, winget: IS_WIN ? await hasWinget() : null, dark: nativeTheme.shouldUseDarkColors }));
 ipcMain.handle('catalog', () => catalogInfo());
 ipcMain.handle('catalog:refresh', () => loadCatalog(true).then(catalogInfo));
 ipcMain.handle('search', (_e, q) => (catalog.ready ? search(catalog.items, String(q || '').slice(0, 100), 60).map(pub) : []));

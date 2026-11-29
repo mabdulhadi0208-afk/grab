@@ -70,19 +70,23 @@ const JOBS = P.get('jobs') === '0' ? [] : [
   { id: 5, itemId: 'cursor', name: 'Cursor', verb: 'install', state: 'done', pct: 100, result: 'installed', path: '/Applications/Cursor.app', msg: 'Installed', created: t0 - 90000 },
   { id: 6, itemId: 'zed', name: 'Zed', verb: 'install', state: 'error', pct: 34, msg: 'Download failed (HTTP 503)', created: t0 - 120000 },
 ];
+// 2.3.1: the sample data runs this build's version (2.3.0 showed v2.2.0 in the rail and Settings), and the update on
+// offer is the next patch, so it never reads like a downgrade or the version you already have
+const PV = require(require('path').join(__dirname, '..', 'package.json')).version;
+const NEXT = (() => { const [a, b, c] = PV.split('.').map(Number); return `${a}.${b}.${c + 1}`; })();
 const UPD = {
-  none: { status: 'uptodate', latest: 'v2.2.0', current: '2.2.0' },
-  downloading: { status: 'downloading', latest: 'v2.2.0', current: '2.1.1', size: 112e6, bytes: 71e6, progress: 63, speed: 9.2e6 },
-  ready: { status: 'ready', latest: 'v2.2.0', current: '2.1.1', progress: 100 },
-  installing: { status: 'installing', latest: 'v2.2.0', current: '2.1.1', progress: 100 },
-  error: { status: 'error', latest: 'v2.2.0', current: '2.1.1', error: 'GitHub did not answer' },
+  none: { status: 'uptodate', latest: 'v' + PV, current: PV },
+  downloading: { status: 'downloading', latest: 'v' + NEXT, current: PV, size: 112e6, bytes: 71e6, progress: 63, speed: 9.2e6 },
+  ready: { status: 'ready', latest: 'v' + NEXT, current: PV, progress: 100 },
+  installing: { status: 'installing', latest: 'v' + NEXT, current: PV, progress: 100 },
+  error: { status: 'error', latest: 'v' + NEXT, current: PV, error: 'GitHub did not answer' },
 };
 const L = { catalog: [], job: [], scan: [], updater: [] };
 const on = (k) => (fn) => { L[k].push(fn); return () => {}; };
 const ok = (v) => Promise.resolve(v);
 const offline = P.get('offline') === '1';
 window.grab = {
-  info: () => ok({ platform: 'darwin', arch: 'arm64', version: '2.2.0', winget: null, dark: false }),
+  info: () => ok({ platform: 'darwin', arch: 'arm64', version: PV, winget: null, dark: false }),
   catalog: () => ok(offline ? { ready: false, error: 'Could not load the app catalog. Check your internet connection.', count: 0, popular: [] } : { ready: true, error: null, count: 7412, ts: Date.now(), popular: pick(POP) }),
   refreshCatalog: () => ok({}),
   search: (q) => ok(ALL.filter(a => (a.name + ' ' + a.desc).toLowerCase().includes(String(q).toLowerCase()))),
