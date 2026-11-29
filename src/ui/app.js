@@ -173,7 +173,8 @@
       const pct = j.state === 'downloading' && (j.total || j.pct) ? Math.round(j.pct) : null;
       const label = j.state === 'queued' ? 'Waiting' : j.state === 'installing' ? (j.stage || 'Installing') : pct != null ? pct + '%' : (j.stage || 'Starting');
       // an install that is already copying files cannot be stopped halfway, so it offers no cancel
-      if (j.state === 'installing') return `<button class="btn prog nox indet${cls}" data-act="${id}" data-do="none" data-job="${j.id}"><i class="fill"></i><span>${esc(label)}</span></button>`;
+      // 2.3 (audit G-07): installing is a calm status with a turning ring, not a button that looks disabled
+      if (j.state === 'installing') return `<span class="inst${cls}" data-act="${id}" data-do="none" data-job="${j.id}" role="status"><i class="ring"></i><span>${esc(j.stage === 'Verified' ? 'Checked, installing' : label)}</span></span>`;
       return `<button class="btn prog${pct == null ? ' indet' : ''}${cls}" data-act="${id}" data-do="cancel" data-job="${j.id}" title="Cancel"><i class="fill" style="transform:scaleX(${(pct || 0) / 100})"></i><span>${esc(label)}</span><i class="x">${I.x}</i></button>`;
     }
     if (j && j.state === 'needs-quit') return `<button class="btn btn-warn${cls}" data-act="${id}" data-do="quit" data-job="${j.id}" title="${esc(j.msg)}">Quit and install</button>`;
@@ -198,7 +199,13 @@
         b.className = nb.className; b.title = nb.title; b.dataset.do = nb.dataset.do;
         $('.fill', b).style.transform = $('.fill', nb).style.transform;
         $('span', b).textContent = $('span', nb).textContent;
-      } else if (b.className !== nb.className || b.innerHTML !== nb.innerHTML || b.dataset.do !== nb.dataset.do) { b.replaceWith(nb); if (nb.matches('.btn-ok, .btn-warn, .btn-bad')) kick(nb, 0.9, 0.6); }
+      } else if (b.className !== nb.className || b.innerHTML !== nb.innerHTML || b.dataset.do !== nb.dataset.do) {
+        const wasBusy = b.matches('.prog, .inst');
+        b.replaceWith(nb);
+        // 2.3: a finished install gets a check that draws itself in its button
+        if (wasBusy && nb.matches('.btn-ok')) { nb.classList.add('just'); if (!$('svg', nb)) nb.insertAdjacentHTML('afterbegin', I.check); }
+        if (nb.matches('.btn-ok, .btn-warn, .btn-bad')) kick(nb, 0.9, 0.6);
+      }
     }
   }
 
@@ -220,15 +227,17 @@
     return `<div class="rowi" data-open="${esc(it.id)}" tabindex="0" style="--i:${i}">${iconHTML(it)}<div class="r-main"><div class="name">${esc(it.name)}</div><div class="desc">${right.sub}</div></div><div class="acts">${right.acts}</div></div>`;
   }
   function packCardHTML(p, i) {
-    return `<div class="pack" data-pack="${esc(p.id)}" tabindex="0" style="--i:${i}"><span class="pack-n">${plural(p.items.length, 'app')}</span><div class="pack-ic">${p.items.slice(0, 4).map(iconHTML).join('')}</div><div class="pack-t">${esc(p.name)}</div><div class="pack-b">${esc(p.blurb)}</div></div>`;
+    // 2.3: a collection cover: the first apps fanned out like a hand of cards, which open up as you point at it
+    return `<div class="pack" data-pack="${esc(p.id)}" tabindex="0" style="--i:${i}"><span class="pack-n">${plural(p.items.length, 'app')}</span><div class="pack-ic">${p.items.slice(0, 4).map((it, k) => `<span class="pk" style="--k:${k}">${iconHTML(it)}</span>`).join('')}</div><div class="pack-t">${esc(p.name)}</div><div class="pack-b">${esc(p.blurb)}</div></div>`;
   }
   function emptyHTML({ glyph, title, text, acts = '', orb }) {
-    return `<div class="empty"><span class="e-art" aria-hidden="true">${glyph}</span><div class="e-orb">${orb || glyph}</div><div class="e-title">${title}</div><div class="e-tx">${text}</div>${acts ? `<div class="e-acts">${acts}</div>` : ''}</div>`;
+    return `<div class="empty"><span class="e-art" aria-hidden="true">${glyph}</span><div class="e-orb"><i class="e-ring"></i><i class="e-ring two"></i>${orb || glyph}</div><div class="e-title">${title}</div><div class="e-tx">${text}</div>${acts ? `<div class="e-acts">${acts}</div>` : ''}</div>`;
   }
   const loadingHTML = (t = 'Loading the app catalog', sub = 'The first launch takes a few seconds.') => emptyHTML({ glyph: GLYPH.box, orb: '<div class="spinner"></div>', title: esc(t), text: esc(sub) });
   const offlineHTML = () => emptyHTML({ glyph: GLYPH.offline, orb: I.offline, title: "Can't reach the catalog", text: esc(S.cat.error || 'Check your internet connection, then try again.'), acts: '<button class="btn btn-solid big" data-retry-cat>Try again</button>' });
 
   let lastKey = '';
+  const seenTitle = new Set();
   function setView(html, key) {
     const fresh = key !== lastKey; lastKey = key;
     const keep = fresh ? 0 : view.scrollTop;
@@ -239,6 +248,8 @@
     [...vi.children].forEach((c, i) => c.style.setProperty('--n', Math.min(i, 8)));
     if (!fresh) { for (const h of $$('.hero.enter', vi)) h.classList.remove('enter'); view.scrollTop = keep; }
     else view.scrollTop = 0;
+    // 2.3: a section's serif headline rises in word by word the first time you see it
+    if (fresh && !still() && !seenTitle.has(key)) { seenTitle.add(key); words($('.hero h1', vi)); }
     hydrateIcons(view);
     if (filt >= 0) { const f = $('#' + fid); if (f) { f.focus(); try { f.setSelectionRange(filt, filt); } catch {} } }
   }
@@ -284,9 +295,10 @@
   function renderPack(p) {
     remember(p.items);
     const todo = p.items.filter(grabbable);
-    setView(hero({ glyph: GLYPH.box, icon: I.box, eye: 'Starter pack', chip: plural(p.items.length, 'app'), seed: p.id, back: true,
+    // 2.3: a collection with a full-bleed noir header and its apps laid out large across it
+    setView(hero({ cls: 'noir collection', eye: 'Starter pack', chip: plural(p.items.length, 'app'), seed: p.id, back: true,
       title: esc(p.name), lead: `${esc(p.blurb)}. Every app straight from its developer, in one click.`,
-      extra: `<div class="hero-acts"><button class="btn btn-solid big" data-pack-all="${esc(p.id)}"${todo.length && !S.busy.has('pack:' + p.id) ? '' : ' disabled'}>${I.dl}${todo.length ? `Get the ${todo.length} missing` : 'All installed'}</button></div>` })
+      extra: `<div class="hero-acts"><button class="btn btn-solid big" data-pack-all="${esc(p.id)}"${todo.length && !S.busy.has('pack:' + p.id) ? '' : ' disabled'}>${I.dl}${todo.length ? `Get the ${todo.length} missing` : 'All installed'}</button></div><div class="col-ics" aria-hidden="true">${p.items.slice(0, 6).map((it, k) => `<span class="pk" style="--k:${k}">${iconHTML(it)}</span>`).join('')}</div>` })
       + `<div class="sec-h"><h2>In this pack</h2></div><div class="grid">${p.items.map(cardHTML).join('')}</div>`, 'pack|' + p.id);
   }
 
@@ -435,6 +447,48 @@
       uptodate: 'You have the latest version. Grab checks for updates by itself.' })[U.status] || 'Updates download in the background and install when you restart.';
   }
   const updActs = () => U.status === 'ready' ? `<button class="btn btn-solid" data-upd-restart>${I.up}Restart now</button>` : `<button class="btn" data-upd-check>${I.up}Check for updates</button>`;
+  // ---------- 2.3: selections glide (one moving layer) and lists reorder with FLIP ----------
+  // The rail's selection is one ink pill that slides to the section you pick; every switch (.seg) has its own pill.
+  // Only transform animates, once per change; nothing runs while nothing changes.
+  function navGlide() {
+    const nav = $('.nav'), a = $('.nav-btn.active', nav); if (!nav) return;
+    let g = $('.nav-glide', nav);
+    if (!g) { g = document.createElement('i'); g.className = 'nav-glide'; nav.prepend(g); nav.classList.add('glides'); }
+    if (!a) { g.style.opacity = '0'; return; }
+    const y = a.offsetTop, h = a.offsetHeight, first = !g.dataset.on;
+    if (first || still()) g.style.transition = 'none';
+    g.style.height = h + 'px'; g.style.opacity = '1'; g.style.transform = `translateY(${y}px)`; g.dataset.on = '1';
+    if (first || still()) { void g.offsetWidth; g.style.transition = ''; }
+  }
+  const segFrom = new Map();
+  function segRemember() { for (const b of $$('#view .seg-b.on')) { const k = Object.keys(b.dataset)[0]; if (k) segFrom.set(k, b.getBoundingClientRect()); } }
+  function segGlide(root = view) {
+    for (const sg of $$('.seg', root)) {
+      const on = $('.seg-b.on', sg); if (!on || $('.seg-glide', sg)) continue;
+      const g = document.createElement('i'); g.className = 'seg-glide';
+      g.style.left = on.offsetLeft + 'px'; g.style.width = on.offsetWidth + 'px';
+      sg.prepend(g); sg.classList.add('glides');
+      const k = Object.keys(on.dataset)[0], from = k && segFrom.get(k); if (k) segFrom.delete(k);
+      if (from && !still()) {
+        const to = on.getBoundingClientRect();
+        if (Math.abs(from.left - to.left) > 1) g.animate([{ transform: `translateX(${from.left - to.left}px) scaleX(${from.width / to.width})` }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
+    }
+  }
+  // FLIP: remember where rows were, change the list, then slide each visible row from its old place to its new one
+  function flip(selector, change) {
+    if (still()) { change(); return; }
+    const before = new Map();
+    for (const r of $$(selector)) { const b = r.getBoundingClientRect(); if (b.bottom > 0 && b.top < innerHeight) before.set(r.dataset.open, b.top); }
+    change();
+    let n = 0;
+    for (const r of $$(selector)) {
+      const old = before.get(r.dataset.open); if (old == null) continue;
+      const now = r.getBoundingClientRect().top, dy = old - now;
+      if (Math.abs(dy) < 1 || now > innerHeight || now < -100) continue;
+      r.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 560, delay: Math.min(n++, 10) * 12, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    }
+  }
   function render() {
     $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === S.view));
     if (S.view === 'discover') renderDiscover();
@@ -443,6 +497,7 @@
     else if (S.view === 'saved') renderSaved();
     else if (S.view === 'settings') renderSettings();
     else renderDownloads();
+    navGlide(); segGlide(); // after the view is in: one layout, not two
   }
   function go(v) {
     if (!VIEWS.includes(v)) return;
@@ -464,8 +519,59 @@
     else f.textContent = `${S.cat.count.toLocaleString()} apps · v${S.info.version || ''}`;
   }
 
-  // ---------- the detail sheet ----------
-  let sheetTok = 0, sheetT = null;
+  // ---------- the app page (2.3, the immersive round): the tile you clicked grows into a full-window page ----------
+  // A shared-element morph (the View Transitions API, Chromium): the card becomes the page and its icon becomes the big
+  // icon. Without a card to grow from (Enter in search, the right-click menu), the page rises in while Grab recedes.
+  // Esc, the back button or the backdrop close it, and it shrinks back into its card.
+  let sheetTok = 0, sheetT = null, sheetFrom = null;
+  const still = () => S.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canMorph = () => !still() && typeof document.startViewTransition === 'function';
+  const cardFor = (id) => { const c = $(`#view [data-open="${sel(id)}"]`); if (!c || c.hidden) return null; const r = c.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0 ? c : null; };
+  function nameMorph(card, on) { if (!card) return; card.style.viewTransitionName = on ? 'ap-card' : ''; const ic = $('.ic', card); if (ic) ic.style.viewTransitionName = on ? 'ap-ic' : ''; }
+  // headlines rise in word by word: every text node in the element becomes inline-block words with a stagger index
+  function words(el, start = 0) {
+    if (!el || el.dataset.words) return start; el.dataset.words = '1';
+    let n = start;
+    const walk = (node) => { for (const c of [...node.childNodes]) {
+      if (c.nodeType === 3) { const parts = c.data.split(/(\s+)/); const f = document.createDocumentFragment(); for (const p of parts) { if (!p) continue; if (/^\s+$/.test(p)) f.appendChild(document.createTextNode(p)); else { const w = document.createElement('span'); w.className = 'w'; w.style.setProperty('--w', n++); w.textContent = p; f.appendChild(w); } } c.replaceWith(f); }
+      else if (c.nodeType === 1 && c.tagName !== 'BR') walk(c); } };
+    walk(el); return n;
+  }
+  function pageHTML(it) {
+    const sc = S.scan && S.scan.find(s => s.id === it.id);
+    const inst = isInstalled(it);
+    const shield = isMac()
+      ? (it.verified ? `<b>Official download from ${esc(it.host)}.</b> Grab checks its checksum before installing, so a tampered file gets blocked.` : `<b>Official download from ${esc(it.host)}</b>, taken from Homebrew's reviewed catalog. This vendor does not publish a fixed checksum.`)
+      : '<b>Installed through winget</b>, Microsoft\'s package manager. The installer comes from the publisher and its hash is checked before it runs.';
+    const about = isMac() ? it.desc : (it.mdesc || '');
+    const tags = `${verLabel(it) ? `<span class="pill">${esc(verLabel(it))}</span>` : ''}${it.label ? `<span class="pill">${esc(it.label)}</span>` : ''}${inst ? `<span class="pill">${I.check}Installed</span>` : ''}${it.verified && isMac() ? `<span class="pill">${I.shield}Checksum</span>` : ''}`;
+    const src = esc(isMac() ? (it.host || '') : (it.publisher || ''));
+    return `<div class="ap-bar"><button class="btn small ap-back" data-close title="Back (Esc)">${I.back}Back</button><span class="ap-bar-sp"></span><kbd>Esc</kbd><button class="btn btn-ghost icon sh-close" data-close title="Close (Esc)">${I.x}</button></div>
+      <header class="hero noir ap-hero"><span class="ap-art" aria-hidden="true">${iconHTML(it)}</span>
+        <div class="ap-ic">${iconHTML(it)}</div>
+        <div class="ap-tx"><div class="hero-eye"><span>${src || 'App'}</span>${tags ? '<i></i>' : ''}<span class="ap-tags">${tags}</span></div>
+          <h1>${esc(it.name)}</h1>${about ? `<p class="lead about">${esc(about)}</p>` : ''}
+          <div class="actions">${actionHTML(it, 'big')}${it.price && it.trial ? `<button class="btn btn-buy big" data-act="${esc(it.id)}" data-do="buy">${I.tag}Buy</button>` : ''}${it.price && !it.trial && !inst && !S.jobsByItem.get(it.id) ? `<button class="btn big" data-act2="${esc(it.id)}">${I.dl}Download</button>` : ''}${saveBtn(it.id)}${it.home ? `<button class="btn big" data-ext="${esc(it.home)}">${I.globe}Website</button>` : ''}${inst ? `<button class="btn btn-ghost big" data-remove="${esc(it.id)}">${I.trash}${isMac() ? 'Move to Trash' : 'Uninstall'}</button>` : ''}</div></div>
+      </header>
+      <div class="ap-body">
+        <div class="ap-col">
+          <h2 class="ap-h">The details</h2>
+          <div class="facts">
+            <div class="fact"><span>Latest version</span><span>${esc(String(it.ver || '').split(',')[0] || 'n/a')}</span></div>
+            ${sc && sc.installedVer ? `<div class="fact"><span>Installed</span><span>${esc(sc.installedVer)}</span></div>` : ''}
+            <div class="fact"><span>Price</span><span>${it.price === 'paid' ? 'Paid' : it.price === 'sub' ? 'Subscription' : 'No price listed'}</span></div>
+            ${it.price ? `<div class="fact"><span>Free trial</span><span>${it.trial ? esc(it.trial.label) : 'None confirmed'}</span></div>` : ''}
+            ${isMac() ? `<div class="fact"><span>Downloads from</span><span>${esc(it.host)}</span></div>` : ''}
+            ${it.deprecated ? '<div class="fact wide warn"><span>Status</span><span>No longer maintained by its developer</span></div>' : ''}
+          </div>
+        </div>
+        <div class="ap-col">
+          <h2 class="ap-h">Where it comes from</h2>
+          <div class="shield">${I.shield}<div>${shield}</div></div>
+          ${it.price ? `<div class="paynote">${I.tag}<div><b>${it.price === 'sub' ? 'This app needs a paid subscription.' : 'This app costs money.'}</b> ${it.trial ? esc(it.trial.note) + ' After that, buy it from the developer.' : 'Buy it on the developer\'s website, then use Download to install the official version here.'}</div></div>` : ''}
+        </div>
+      </div>`;
+  }
   async function openSheet(id) {
     const tok = ++sheetTok;
     let it = S.items.get(id);
@@ -474,48 +580,60 @@
     const sc = S.scan && S.scan.find(s => s.id === id);
     if (sc && sc.path && !it.path) it = { ...it, path: sc.path };
     const sh = $('#sheet'), back = $('#sheet-back');
-    const inst = isInstalled(it);
-    const shield = isMac()
-      ? (it.verified ? `<b>Official download from ${esc(it.host)}.</b> Grab checks its checksum before installing, so a tampered file gets blocked.` : `<b>Official download from ${esc(it.host)}</b>, taken from Homebrew's reviewed catalog. This vendor does not publish a fixed checksum.`)
-      : '<b>Installed through winget</b>, Microsoft\'s package manager. The installer comes from the publisher and its hash is checked before it runs.';
-    const about = isMac() ? it.desc : (it.mdesc || '');
-    const tags = `${verLabel(it) ? `<span class="pill">${esc(verLabel(it))}</span>` : ''}${it.label ? `<span class="pill">${esc(it.label)}</span>` : ''}${inst ? `<span class="pill">${I.check}Installed</span>` : ''}`;
     clearTimeout(sheetT);
-    sh.innerHTML = `<div class="hero sh-hero"><button class="btn btn-ghost icon sh-close" data-close title="Close (Esc)">${I.x}</button>${iconHTML(it)}<h3>${esc(it.name)}</h3><div class="pub"><span>${esc(isMac() ? (it.host || '') : (it.publisher || ''))}</span>${tags}</div></div>
-      ${about ? `<p class="about">${esc(about)}</p>` : ''}
-      <div class="actions">${actionHTML(it, 'big')}${it.price && it.trial ? `<button class="btn btn-buy big" data-act="${esc(it.id)}" data-do="buy">${I.tag}Buy</button>` : ''}${it.price && !it.trial && !isInstalled(it) && !S.jobsByItem.get(it.id) ? `<button class="btn big" data-act2="${esc(it.id)}">${I.dl}Download</button>` : ''}${saveBtn(it.id)}${it.home ? `<button class="btn big" data-ext="${esc(it.home)}">${I.globe}Website</button>` : ''}${inst ? `<button class="btn btn-ghost big" data-remove="${esc(it.id)}">${I.trash}${isMac() ? 'Move to Trash' : 'Uninstall'}</button>` : ''}</div>
-      ${it.price ? `<div class="paynote">${I.tag}<div><b>${it.price === 'sub' ? 'This app needs a paid subscription.' : 'This app costs money.'}</b> ${it.trial ? esc(it.trial.note) + ' After that, buy it from the developer.' : 'Buy it on the developer\'s website, then use Download to install the official version here.'}</div></div>` : ''}
-      <div class="facts">
-        <div class="fact"><span>Latest version</span><span>${esc(String(it.ver || '').split(',')[0] || 'n/a')}</span></div>
-        ${sc && sc.installedVer ? `<div class="fact"><span>Installed</span><span>${esc(sc.installedVer)}</span></div>` : ''}
-        <div class="fact"><span>Price</span><span>${it.price === 'paid' ? 'Paid' : it.price === 'sub' ? 'Subscription' : 'No price listed'}</span></div>
-        ${it.price ? `<div class="fact"><span>Free trial</span><span>${it.trial ? esc(it.trial.label) : 'None confirmed'}</span></div>` : ''}
-        ${isMac() ? `<div class="fact"><span>Downloads from</span><span>${esc(it.host)}</span></div>` : ''}
-        ${it.deprecated ? '<div class="fact wide warn"><span>Status</span><span>No longer maintained by its developer</span></div>' : ''}
-      </div>
-      <div class="shield">${I.shield}<div>${shield}</div></div>`;
-    sh.dataset.id = id;
-    hydrateIcons(sh);
-    sh.hidden = false; back.hidden = false; sh.scrollTop = 0;
+    const wasOpen = !sh.hidden && sh.classList.contains('on');
+    const card = !wasOpen && canMorph() ? cardFor(id) : null;
+    const fill = () => {
+      sh.innerHTML = pageHTML(it);
+      sh.dataset.id = id;
+      hydrateIcons(sh);
+      if (!still()) words($('.ap-hero h1', sh));
+      sh.hidden = false; back.hidden = false; sh.scrollTop = 0;
+      document.body.classList.add('page-open');
+    };
+    if (!wasOpen && window.UISounds) UISounds.sheet(true);
+    if (card) {
+      // the morph: the card carries the names out, the page takes them in the same frame
+      nameMorph(card, true); sheetFrom = id;
+      const vt = document.startViewTransition(() => { nameMorph(card, false); fill(); sh.classList.add('on', 'morph'); back.classList.add('on'); $('.ap-hero', sh).style.viewTransitionName = 'ap-card'; $('.ap-ic .ic', sh).style.viewTransitionName = 'ap-ic'; });
+      vt.finished.finally(() => { if (tok !== sheetTok) return; const h = $('.ap-hero', sh), i = $('.ap-ic .ic', sh); if (h) h.style.viewTransitionName = ''; if (i) i.style.viewTransitionName = ''; sh.classList.remove('morph'); });
+      return;
+    }
+    sheetFrom = null;
+    fill();
     requestAnimationFrame(() => { if (tok !== sheetTok) return; sh.classList.add('on'); back.classList.add('on'); });
   }
   function closeSheet() {
     const sh = $('#sheet'), back = $('#sheet-back');
     if (sh.hidden) return false;
-    const tok = ++sheetTok; // a sheet opened while this one slides out must not be hidden by it
-    sh.classList.remove('on'); back.classList.remove('on');
+    const tok = ++sheetTok; // a page opened while this one leaves must not be hidden by it
     clearTimeout(sheetT);
-    sheetT = setTimeout(() => { if (tok !== sheetTok) return; sh.hidden = true; back.hidden = true; sh.innerHTML = ''; }, S.motion === 'off' ? 0 : 420);
+    if (window.UISounds) UISounds.sheet(false);
+    const done = () => { sh.hidden = true; back.hidden = true; sh.innerHTML = ''; sh.classList.remove('on', 'morph'); back.classList.remove('on'); document.body.classList.remove('page-open'); };
+    const card = sheetFrom && canMorph() && sh.scrollTop < innerHeight ? $(`#view [data-open="${sel(sheetFrom)}"]`) : null;
+    sheetFrom = null;
+    if (card && !card.hidden) {
+      // shrink back into the card it came from
+      const h = $('.ap-hero', sh), i = $('.ap-ic .ic', sh); if (h) h.style.viewTransitionName = 'ap-card'; if (i) i.style.viewTransitionName = 'ap-ic';
+      const vt = document.startViewTransition(() => { done(); nameMorph(card, true); });
+      vt.finished.finally(() => nameMorph(card, false));
+      return true;
+    }
+    sh.classList.remove('on'); back.classList.remove('on'); document.body.classList.remove('page-open');
+    sheetT = setTimeout(() => { if (tok !== sheetTok) return; done(); }, still() ? 0 : 420);
     return true;
   }
+  // a few px of parallax on the big art while the page scrolls: one rAF per scroll burst, nothing while still
+  { let pending = false; const sh = $('#sheet');
+    sh.addEventListener('scroll', () => { if (pending || still()) return; pending = true; requestAnimationFrame(() => { pending = false; const a = $('.ap-art', sh); if (a) a.style.transform = `translateY(calc(-50% + ${Math.min(36, sh.scrollTop * 0.12).toFixed(1)}px))`; }); }, { passive: true }); }
 
   // ---------- dialogs (Lumen's Nova dialog) ----------
   let dlgDone = null;
-  function dialog({ icon = '', eye = 'Grab', title, lead = '', body = '', buttons = [{ label: 'OK', cls: 'btn-solid', value: true }], wide = false }) {
+  function dialog({ icon = '', eye = 'Grab', title, lead = '', body = '', buttons = [{ label: 'OK', cls: 'btn-solid', value: true }], wide = false, film = false }) {
     if (dlgDone) dlgDone(null);
     const d = $('#dlg');
-    d.innerHTML = `<div class="dlg${wide ? ' wide' : ''}" role="dialog" aria-modal="true">${hero({ icon, eye, title, lead })}${body}<div class="dlg-acts">${buttons.map((b, i) => `<button class="btn big ${b.cls || ''}" data-dlg="${i}">${b.label}</button>`).join('')}</div></div>`;
-    d.hidden = false; hydrateIcons(d);
+    d.innerHTML = `<div class="dlg${wide ? ' wide' : ''}${film ? ' film noir' : ''}" role="dialog" aria-modal="true">${hero({ icon, eye, title, lead })}${body}<div class="dlg-acts">${buttons.map((b, i) => `<button class="btn big ${b.cls || ''}" data-dlg="${i}">${b.label}</button>`).join('')}</div></div>`;
+    d.hidden = false; hydrateIcons(d); if (film && !still()) words($('.hero h1', d));
     closeCtx();
     setTimeout(() => { const p = $('.dlg-acts .btn:last-child', d); if (p) p.focus({ preventScroll: true, focusVisible: false }); }, 30);
     return new Promise((resolve) => {
@@ -524,14 +642,16 @@
     });
   }
   // the What's new sheet shows ONLY this version's changes, once, after Grab updates to it (rewrite it every release)
-  const WHATS_NEW = { version: '2.2', release: '2.2.1', lead: 'A flow you can see, soft sounds, and a lot of small fixes.', items: [
-    ['A flow you can see', 'The colour that fills a button as you point at it flows in slowly enough to watch, and labels stay readable the whole way. The fill always stays inside its button.'],
-    ['Interface sounds', 'Soft sounds when you point at and click buttons (Settings, Interface sounds to turn them off).'],
-    ['Ink buttons', 'The main button in every screen is ink, like the rest of the family, and fills with green as you point at it.'],
-    ['Clearer words', 'Get the 2 missing instead of Get all, Restart now, one row per shortcut, the Downloads count always right, and a failed download says it failed.'],
+  const WHATS_NEW = { version: '2.3', lead: 'Step into every app. Grab 2.3 is the immersive one.', items: [
+    ['App pages you step into', 'Click an app and its tile grows into a full-window page: a big icon, a dark cover and the Get button up front. Esc takes you back into the tile.'],
+    ['Finished, and you can tell', 'A finished install draws a check in its button and plays a soft chime. Installing now shows a calm turning ring instead of a grey button.'],
+    ['Starter packs as collections', 'Packs open on a full-width cover with their apps laid out large, and their cards fan open as you point at them.'],
+    ['Everything glides', 'The selection in the side rail and in every switch slides to where you click, and Installed rows glide into their new order when you sort them.'],
+    ['A new icon', 'Ink and paper, like the rest of the family, with an emerald tray. Apps without an icon get a calm ink monogram.'],
+    ['Headlines that arrive', "Section titles rise in word by word the first time you open them, and What's new opens like a film."],
   ] };
   function whatsNew() {
-    return dialog({ wide: true, eye: "What's new", title: `Grab ${esc(WHATS_NEW.release || WHATS_NEW.version)}`, lead: WHATS_NEW.lead,
+    return dialog({ wide: true, film: true, eye: "What's new", title: `Grab ${esc(WHATS_NEW.release || WHATS_NEW.version)}`, lead: WHATS_NEW.lead,
       body: `<ul class="wn-list">${WHATS_NEW.items.map(([t, d], i) => `<li style="--i:${i}"><i>${String(i + 1).padStart(2, '0')}</i><div><b>${esc(t)}</b>${esc(d)}</div></li>`).join('')}</ul>`,
       buttons: [{ label: "Let's go", cls: 'btn-solid', value: true }] });
   }
@@ -624,7 +744,7 @@
       if (!on) toastUnsaved(id);
       return;
     }
-    if (t.dataset.instSort) { S.instSort = t.dataset.instSort; try { localStorage.setItem('grab-inst-sort', S.instSort); } catch {} render(); return; }
+    if (t.dataset.instSort) { segRemember(); S.instSort = t.dataset.instSort; try { localStorage.setItem('grab-inst-sort', S.instSort); } catch {} flip('#inst-list .rowi', render); return; }
     if (t.dataset.filterClear != null) { S.instFilter = ''; const f = $('#inst-filter'); if (f) { f.value = ''; f.focus(); } applyInstFilter(); return; }
     if (t.dataset.keys != null) { shortcutSheet(); return; }
     if (t.dataset.prefsExport != null) { exportPrefs(); return; }
@@ -632,9 +752,9 @@
     if (t.dataset.accessSheet != null) { accessSheet('', true); return; }
     if (t.dataset.updRestart != null) { $('#self-btn').click(); return; }
     if (t.dataset.savedAll != null) { const todo = (S.savedItems || []).filter(it => S.saved.has(it.id) && grabbable(it)); t.disabled = true; await getMany(todo.map(x => x.id), 'saved', 'Grabbing'); return; }
-    if (t.dataset.motion) { setMotion(t.dataset.motion); render(); kick($(`[data-motion="${t.dataset.motion}"]`), 1, 0.6); return; }
+    if (t.dataset.motion) { segRemember(); setMotion(t.dataset.motion); render(); kick($(`[data-motion="${t.dataset.motion}"]`), 1, 0.6); return; }
     if ('sounds' in t.dataset) { S.sounds = !S.sounds; store.set('grab-sounds', S.sounds); render(); if (S.sounds && window.UISounds) UISounds.toggle(true); return; }
-    if (t.dataset.appearance) { applyAppearance(t.dataset.appearance); render(); return; }
+    if (t.dataset.appearance) { segRemember(); applyAppearance(t.dataset.appearance); render(); return; }
     if (t.dataset.whatsnew != null) { whatsNew(); return; }
     if (t.dataset.updCheck != null) {
       t.disabled = true; const label = t.innerHTML; t.textContent = 'Checking';
@@ -862,6 +982,9 @@
   document.addEventListener('pointerdown', (e) => { if (ctxEl && !ctxEl.contains(e.target)) closeCtx(); }, true);
   addEventListener('blur', () => closeCtx());
   view.addEventListener('scroll', () => closeCtx(), { passive: true });
+  // 2.3: the Discover cover's big mark drifts a few px slower than the page (transform only, one rAF per scroll burst)
+  { let pending = false;
+    view.addEventListener('scroll', () => { if (pending || still()) return; pending = true; requestAnimationFrame(() => { pending = false; const a = $('.hero.noir .hero-art', view); if (!a) return; const y = view.scrollTop; if (y > 900) return; a.style.transform = `translateY(calc(-50% + ${Math.min(40, y * 0.1).toFixed(1)}px))`; }); }, { passive: true }); }
 
   // ---------- drop a download link anywhere on the window ----------
   let dropHint = null, dragDepth = 0;
@@ -906,6 +1029,7 @@
         S.installed.add(j.itemId); S.removed.delete(j.itemId);
         if (!document.hasFocus() && j.result !== 'saved') { try { new Notification(j.verb === 'update' ? `${j.name} is up to date` : `${j.name} is ready`, { body: j.result === 'pkg-opened' ? 'Finish in the installer window.' : 'Installed by Grab, straight from the developer.', silent: true }); } catch {} }
         if (S.scan) { const s = S.scan.find(x => x.id === j.itemId); if (s) s.update = false; }
+        if (window.UISounds && j.result !== 'saved') UISounds.success();
         toast(j.result === 'pkg-opened' ? `${j.name}: finish in the installer` : j.result === 'saved' ? `${j.name} saved to Downloads` : `${j.name} ${j.verb === 'update' ? 'updated' : 'installed'}`);
       }
     }
@@ -970,6 +1094,8 @@
     G.updInstall().catch(() => {});
   });
   $('#self-alt').addEventListener('click', () => { if (U.status === 'downloading') G.updCancel().catch(() => {}); });
+
+  addEventListener('resize', () => { const g = $('.nav-glide'); if (g) { g.dataset.on = ''; navGlide(); } }, { passive: true });
 
   // ---------- boot ----------
   (async () => {

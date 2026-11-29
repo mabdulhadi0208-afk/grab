@@ -55,6 +55,14 @@
       } else if (kind === 'on' || kind === 'off') {
         const a = kind === 'on' ? [880, 1320] : [1320, 880], t = c.currentTime;
         voice(c, 'triangle', a[0], a[0], 0.04 * v, 0.06, t); voice(c, 'triangle', a[1], a[1], 0.04 * v, 0.08, t + 0.06);
+      } else if (kind === 'open' || kind === 'close') {
+        // 2.3 (the immersive round): a sheet or page opening is a soft low breath up, closing the same breath down
+        const t = c.currentTime, a = kind === 'open' ? [392, 523] : [523, 392];
+        voice(c, 'sine', a[0], a[1], 0.035 * v, 0.16, t);
+      } else if (kind === 'success') {
+        // a finished install: a calm rising third, quieter than a click per note
+        const t = c.currentTime;
+        voice(c, 'sine', 784, 784, 0.03 * v, 0.12, t); voice(c, 'sine', 988, 988, 0.03 * v, 0.14, t + 0.08); voice(c, 'sine', 1319, 1319, 0.022 * v, 0.22, t + 0.16);
       }
     } catch { return false; }
     return true;
@@ -96,7 +104,10 @@
   }
   // a switch turning on rings a short rising pair, turning off a falling one
   const toggle = (onNow) => play(onNow ? 'on' : 'off');
-  const api = { init, play, hover, toggle, _st: st };
+  // 2.3: at most two more cues, a sheet opening or closing and a success
+  const sheet = (open) => play(open ? 'open' : 'close');
+  const success = () => play('success');
+  const api = { init, play, hover, toggle, sheet, success, _st: st };
   root.UISounds = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

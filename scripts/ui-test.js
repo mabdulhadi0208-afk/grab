@@ -226,7 +226,22 @@ app.whenReady().then(async () => {
   await J(`document.querySelector('#view').scrollTop = 900`); await wait(100);
   await J(click('[data-view="discover"]')); await wait(900);
   ok(await J(`document.querySelector('#view').scrollTop < 5`), 'clicking the section you are on goes back to its top');
-  ok(!w.errs.length, 'no console errors during the feature checks' + (w.errs.length ? ': ' + w.errs.join(' | ') : ''));
+  // ---------- 2.3, the immersive round ----------
+  ok(await J(`(() => { const g = document.querySelector('.nav-glide'), a = document.querySelector('.nav-btn.active'); return !!g && new DOMMatrix(getComputedStyle(g).transform).m42 === a.offsetTop; })()`), 'the rail selection is one gliding pill under the active section');
+  await J(click('[data-view="installed"]')); await wait(700);
+  ok(await J(`(() => { const g = document.querySelector('#view .seg-glide'), on = document.querySelector('#view .seg-b.on'); return !!g && Math.abs(g.offsetLeft - on.offsetLeft) < 1 && Math.abs(g.offsetWidth - on.offsetWidth) < 1; })()`), 'every switch has a gliding pill under its choice');
+  await J(`(() => { window.__fl = 0; const o = Element.prototype.animate; Element.prototype.animate = function (...a) { if (this.matches && this.matches('#inst-list .rowi')) window.__fl++; return o.apply(this, a); }; document.querySelector('[data-inst-sort="name"]').click(); })()`); await wait(800);
+  ok(await J(`window.__fl > 0 && localStorage.getItem('grab-inst-sort') === 'name'`), `sorting Installed glides the rows to their new places (FLIP, ${await J('window.__fl')} rows moved)`);
+  await J(click('[data-view="updates"]')); await wait(600);
+  ok(await J(`!document.querySelector('button[data-act="slack"]') && !!document.querySelector('span.inst[data-act="slack"] .ring') && /Checked, installing/.test(document.querySelector('span.inst[data-act="slack"]').textContent)`), 'installing shows a calm status with a ring, not a disabled-looking button (G-07)');
+  await J(click('[data-view="discover"]')); await wait(800);
+  await J(`document.querySelector('.grid [data-open="figma"]').click()`); await wait(1300);
+  ok(await J(`(() => { const s = document.querySelector('#sheet'); const r = s.getBoundingClientRect(); return !s.hidden && s.classList.contains('on') && r.width >= innerWidth - 1 && r.height >= innerHeight - 1 && !!s.querySelector('.ap-hero h1') && !!s.querySelector('.ap-ic .ic') && !!s.querySelector('[data-act="figma"]'); })()`), 'an app opens as a full-window page with a big icon, a cover and its buttons');
+  ok(await J(`!document.querySelector('[style*="view-transition-name"]') || [...document.querySelectorAll('[style*="view-transition-name"]')].every(e => !e.style.viewTransitionName)`), 'no view-transition names are left behind after the morph');
+  await J(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`); await wait(1000);
+  ok(await J(`document.querySelector('#sheet').hidden && !document.body.classList.contains('page-open')`), 'Esc closes the app page and Grab comes back');
+  ok(await J(`(() => { const L = [...document.querySelectorAll('.pack .ic .letter')]; return L.length > 0 && L.every(l => getComputedStyle(l).fontStyle === 'italic'); })()`), 'apps without an icon get the ink monogram (G-04)');
+  ok(!w.errs.length, 'no console errors during the feature checks' +(w.errs.length ? ': ' + w.errs.join(' | ') : ''));
   w.destroy();
 
   console.log(fails ? `FAILED ${fails}` : 'ALL PASS');

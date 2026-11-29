@@ -40,6 +40,9 @@ T += 400; o = oscs; fire('pointerdown', { target: field }); fire('pointerover', 
 ok(oscs === o, 'text fields make no sound');
 o = oscs; doc.activeElement = btn; fire('keydown', { key: 'Enter' });
 ok(oscs > o, 'Enter on a focused button plays the click');
+o = oscs; U.sheet(true); ok(oscs > o && U._st.played.slice(-1)[0] === 'open', 'opening an app page plays the soft open cue');
+o = oscs; U.success(); ok(oscs - o === 3 && U._st.played.slice(-1)[0] === 'success', 'a finished install plays the three-note success cue');
 enabled = false; T += 400; o = oscs; fire('pointerdown', { target: btn }); T += 100; fire('pointerover', { target: btn2, relatedTarget: null }); fire('keydown', { key: ' ' });
-ok(oscs === o && made === 1, 'with Interface sounds off everything is silent');
+U.sheet(false); U.success();
+ok(oscs === o && made === 1, 'with Interface sounds off everything is silent (the open and success cues too)');
 console.log(fails ? 'SOUNDS FAIL' : 'SOUNDS PASS'); process.exit(fails ? 1 : 0);

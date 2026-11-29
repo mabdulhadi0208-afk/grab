@@ -504,3 +504,136 @@ html body :is(.btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i, .lnk-b):hover, html
    which took their position, overflow and isolation away, so their fill spread past them. Every flow control clips its
    own fill, whatever comes before (scripts/ui-test.js checks it with a pixel diff on every screen). */
 :is(.btn, .chip, .seg-b, .nav-btn, .clear, .ctx-i, .lnk-b) { position: relative; overflow: hidden; isolation: isolate; }
+
+/* =====================================================================
+   Grab 2.3, the immersive round: an app page you step into (the tile grows into it), collections with a full-bleed
+   cover, selections that glide, FLIP lists, a check that draws itself, headlines that rise word by word, and calm ink
+   monograms. Still transform and opacity only (plus the one-shot stroke of the check), no loops but loaders.
+   ===================================================================== */
+/* G-04: apps without an icon get a calm monogram: ink with a paper serif letter (paper with ink in dark) */
+.ic .letter { color: var(--on-solid); background: var(--solid) !important; box-shadow: none; font-style: italic; }
+.ic.has-img:not(.has-real) .letter { background: var(--card) !important; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* cards: lift, and the icon leans in */
+.card .ic, .rowi .ic { transition: transform .45s var(--ease); }
+.card:hover .ic { transform: scale(1.06) translateY(-1px); }
+
+/* starter packs: collection covers with a fanned hand of apps */
+.pack { overflow: hidden; }
+.pack-ic { position: relative; height: 56px; }
+.pack-ic .pk { position: absolute; left: calc(var(--k) * 36px); top: 0; transform: rotate(calc((var(--k) - 1.5) * 3deg)); transition: transform .55s var(--ease); }
+.pack-ic .pk:nth-child(1) { z-index: 4; } .pack-ic .pk:nth-child(2) { z-index: 3; } .pack-ic .pk:nth-child(3) { z-index: 2; } .pack-ic .pk:nth-child(4) { z-index: 1; }
+.pack-ic .ic { width: 48px; height: 48px; margin: 0; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 3px var(--bg2), 0 8px 16px -10px rgba(21, 19, 15, .45); }
+.pack-ic .ic .letter { font-size: 24px; border-radius: 12px; }
+.pack:hover .pk { transform: translateX(calc(var(--k) * 4px)) translateY(-3px) rotate(calc((var(--k) - 1.5) * 6deg)); }
+
+/* the collection header: full bleed, noir, its apps laid out large on the right */
+.hero.noir.collection { margin: 0 calc(-1 * var(--pad)); padding: 64px var(--pad) 54px; border-radius: 0; min-height: 360px; }
+.hero.noir.collection.has-back .hero-tx { padding-top: 40px; }
+.hero.collection .back { top: 26px; left: var(--pad); }
+.hero.collection .hero-tx { max-width: 560px; }
+.col-ics { position: absolute; right: var(--pad); top: 50%; display: grid; grid-template-columns: repeat(3, 92px); gap: 18px; transform: translateY(-50%); }
+.col-ics .pk { display: block; animation: rise .7s var(--ease) both; animation-delay: calc(200ms + var(--k) * 60ms); }
+.col-ics .ic { width: 92px; height: 92px; }
+.col-ics .ic .letter { border-radius: 22px; font-size: 48px; color: var(--noir); background: var(--on-noir) !important; }
+.col-ics .ic img:not(.real) { border-radius: 14px; }
+@media (max-width: 1250px) { .col-ics { grid-template-columns: repeat(2, 80px); gap: 14px; } .col-ics .ic { width: 80px; height: 80px; } .col-ics .pk:nth-child(n+5) { display: none; } }
+
+/* headlines rise in word by word, once */
+.hero h1 .w, .dlg h1 .w { display: inline-block; animation: wrise .8s var(--ease) both; animation-delay: calc(90ms + var(--w) * 60ms); }
+@keyframes wrise { from { opacity: 0; transform: translateY(.35em); } }
+
+/* G-07: installing is a calm status, not a button */
+.inst { display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 4px; white-space: nowrap; font: 500 12.5px/1 var(--font); color: var(--fg2); }
+.inst.big { height: 44px; font-size: 13.5px; }
+.inst .ring { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1.5px solid var(--line2); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+.noir .inst { color: var(--noir-2); } .noir .inst .ring { border-color: var(--noir-line); border-top-color: #7fd3b0; }
+body[data-motion="off"] .inst .ring { animation-duration: 1.3s !important; }
+
+/* a finished install: the check draws itself */
+.btn.just svg path, .dl.ok .state svg path, .t-orb svg path { stroke-dasharray: 24; animation: draw .6s .12s var(--ease) both; }
+@keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+.btn.just { color: var(--accent); }
+
+/* the selection glides: one ink pill under the rail and under every switch */
+.nav { position: relative; }
+.nav-glide { position: absolute; top: 0; left: 0; right: 0; height: 38px; border-radius: 999px; background: var(--solid); opacity: 0; pointer-events: none; transition: transform .55s cubic-bezier(.2, .9, .25, 1.06), opacity .2s; }
+.nav.glides .nav-btn.active { background: transparent; }
+.seg { position: relative; }
+.seg-glide { position: absolute; top: 2px; bottom: 2px; border-radius: 999px; background: var(--solid); transform-origin: 0 50%; pointer-events: none; }
+.seg.glides .seg-b.on { background: transparent; }
+
+/* empty states: a calm composition of hairline rings around the orb */
+.e-orb { position: relative; width: 72px; height: 72px; color: var(--fg); background: var(--card); }
+.e-ring { position: absolute; inset: -18px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; animation: fade .8s .1s both; }
+.e-ring.two { inset: -38px; opacity: .6; animation-delay: .2s; }
+.empty { padding-top: 96px; }
+.e-title { margin-top: 64px; font-size: 38px; }
+
+/* the app page: full window, a noir cover, then the details */
+.sheet { inset: 0; width: auto; padding: 0 0 60px; border-left: 0; box-shadow: none; background: var(--bg); transform: translateY(18px); opacity: 0; transition: transform .5s var(--ease), opacity .35s var(--ease); }
+.sheet.on { transform: none; opacity: 1; }
+.sheet.morph { transition: none; }
+.sheet-back { background: var(--bg); }
+.app { transition: transform .5s var(--ease), opacity .4s var(--ease); transform-origin: 50% 40%; }
+body.page-open .app { transform: scale(.98); opacity: .5; }
+.ap-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 var(--pad); padding-left: max(var(--pad), 86px); background: var(--bg); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.win .ap-bar { padding-left: var(--pad); padding-right: 160px; }
+.ap-bar .btn, .ap-bar kbd { -webkit-app-region: no-drag; }
+.ap-bar-sp { flex: 1; }
+.ap-hero { display: flex; align-items: flex-end; gap: 40px; margin: 22px var(--pad) 0; padding: 64px 60px 56px; min-height: 420px; }
+.ap-art { position: absolute; right: -60px; top: 50%; transform: translateY(-50%); opacity: .1; pointer-events: none; }
+.ap-art .ic { width: 520px; height: 520px; }
+.ap-art .ic .letter { border-radius: 120px; font-size: 400px; color: var(--noir); background: var(--on-noir) !important; }
+.ap-ic { position: relative; flex: none; align-self: flex-start; }
+.ap-ic .ic { width: 148px; height: 148px; }
+.ap-ic .ic .letter { border-radius: 34px; font-size: 84px; color: var(--noir); background: var(--on-noir) !important; }
+.ap-ic .ic img:not(.real) { inset: 26px; width: calc(100% - 52px); height: calc(100% - 52px); border-radius: 18px; }
+.ap-ic .ic.has-img:not(.has-real) .letter { background: var(--on-noir) !important; }
+.ap-tx { position: relative; min-width: 0; flex: 1; }
+.ap-hero h1 { margin-top: 16px; font-size: 96px; }
+.ap-hero .lead.about { max-width: 620px; font-size: 16px; }
+.ap-tags { display: inline-flex; flex-wrap: wrap; gap: 6px; letter-spacing: 0; text-transform: none; }
+.noir .pill { color: var(--noir-2); box-shadow: inset 0 0 0 1px var(--noir-line); }
+.ap-hero .actions { margin-top: 28px; }
+.ap-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; padding: 48px calc(var(--pad) + 60px) 0; }
+.ap-h { margin: 0 0 16px; font: 400 30px/1.1 var(--display); letter-spacing: -.01em; }
+.ap-body .facts { margin-top: 0; }
+.ap-body .shield { margin-top: 0; }
+@media (max-width: 1100px) { .ap-hero { padding: 48px 40px; } .ap-hero h1 { font-size: 72px; } .ap-ic .ic { width: 112px; height: 112px; } .ap-body { grid-template-columns: minmax(0, 1fr); gap: 34px; } }
+/* buttons on a noir cover read as inverses. :where() keeps these as light as the base rules, so the flow hover's
+   label colour still wins while the fill is in */
+:where(.noir) .btn:where(:not(.btn-solid, .btn-ok, .btn-bad, .btn-warn, .saved-on, .btn-ghost)) { color: var(--on-noir); box-shadow: inset 0 0 0 1px var(--noir-line); }
+:where(.noir) .btn-ghost { color: var(--noir-2); box-shadow: none; }
+:where(.noir) .btn-ok { color: var(--on-noir); background: rgba(244, 239, 229, .12); }
+:where(.noir) .btn-bad, :where(.noir) .btn-warn { color: #e3737e; box-shadow: inset 0 0 0 1px rgba(227, 115, 126, .5); }
+:where(.noir) .btn.saved-on { color: var(--noir); background: var(--on-noir); }
+.noir .btn.saved-on { --flow: var(--accent-fill); --flow-fg: #fff; }
+:where(.noir) .btn.prog .fill { background: rgba(244, 239, 229, .16); }
+html body .noir .btn.prog:hover span, html body .noir .btn.prog:hover .x { color: var(--noir); }
+:where(.noir) .btn.just { color: #7fd3b0; }
+.ap-bar .sh-close { position: relative !important; top: auto; right: auto; }
+
+/* the shared-element morph (View Transitions): the tile grows into the page, its icon into the big icon */
+::view-transition-group(ap-card), ::view-transition-group(ap-ic) { animation-duration: .52s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(ap-card), ::view-transition-new(ap-card) { animation-duration: .3s; height: 100%; object-fit: cover; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .4s; }
+
+/* What's new opens like a film: a noir sheet, the title word by word, then the reel */
+.dlg.film { background: var(--noir); color: var(--on-noir); box-shadow: inset 0 0 0 1px var(--noir-line), var(--float); padding: 44px 46px 30px; }
+.dlg.film .hero h1 { font-size: 64px; }
+.dlg.film .hero-eye { color: var(--noir-2); }
+.dlg.film .hero-eye b { color: #7fd3b0; }
+.dlg.film .hero .lead { color: var(--noir-2); }
+.dlg.film .wn-list, .dlg.film .wn-list li, .dlg.film .dlg-acts { border-color: var(--noir-line); }
+.dlg.film .wn-list li { color: var(--noir-2); animation-delay: calc(420ms + var(--i) * 70ms); }
+.dlg.film .wn-list li b { color: var(--on-noir); }
+.dlg.film .wn-list li i { color: #7fd3b0; }
+.dlg.film::-webkit-scrollbar-thumb { background: rgba(244, 239, 229, .2) padding-box; }
+
+/* the update card: a ready update rings in the accent */
+.upd.calm .upd-ring .fg { transition: stroke-dashoffset .6s var(--ease); }
+.upd[data-ready] .upd-ring .fg { stroke: #7fd3b0; }
+.hero.collection .hero-tx { position: static; }
+.hero.collection .hero-tx > :not(.col-ics) { position: relative; }
+.dark .hero.noir.collection { box-shadow: inset 0 -1px 0 var(--noir-line); }
