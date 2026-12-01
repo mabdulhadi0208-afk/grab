@@ -1,22 +1,42 @@
 name: Build & Release
+# The mac job builds, gates and publishes the zip first (what the in-app updater downloads), then makes the DMG and adds it.
+# win builds and runs its own gate at the same time, and adds the .exe to the release once the mac job has published it:
+# a Windows failure fails the run but never holds back or undoes the Mac release.
 on:
   push:
     branches: [main]
-    paths-ignore: ['README.md']
+    paths-ignore: ['README.md', 'CLAUDE.md', 'docs/**']
   workflow_dispatch:
 permissions:
   contents: write
+# One run per branch at a time, so an older run can never publish over a newer one. Runs on main are never cancelled
+# halfway (they publish); a newer push only replaces a run that is still waiting.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   mac:
-    runs-on: macos-latest
+    # GitHub's Apple Silicon runners are often short: with the repository variable USE_SELF_HOSTED=true the job runs on
+    # the owner's own Mac (labels self-hosted, macOS, ARM64, lumen-builder); otherwise on GitHub's macos-latest.
+    # (Intel runners queue less, but the release gate runs the arm64 app, so it needs Apple Silicon.)
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","macOS","ARM64","lumen-builder"]') || 'macos-latest' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
-      - run: npm ci --no-audit --no-fund
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci --no-audit --no-fund --prefer-offline
       - name: Unit tests
         run: node scripts/unit-test.js
-      - name: Package + sign (ad-hoc) + DMG
+      - name: Package + sign (ad-hoc) + zip
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
         run: |
           set -e
@@ -24,17 +44,12 @@ jobs:
           APP=$(ls -d dist/mac*/Grab.app | head -1)
           codesign --force --deep --sign - "$APP"
           ( cd "$(dirname "$APP")" && ditto -c -k --sequesterRsrc --keepParent Grab.app ../Grab-mac-arm64.zip )
-          STAGE=$(mktemp -d); cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname Grab -srcfolder "$STAGE" -ov -format UDZO -quiet dist/Grab-mac-arm64.dmg
-          ls -la dist/*.dmg dist/*.zip
+          ls -la dist/*.zip
       - name: Release gate (app really installs apps, and survives its own update)
         run: |
           set -e
           APP=$(ls -d dist/mac*/Grab.app | head -1)
           codesign --verify --deep --strict "$APP" && echo "✓ signature valid"
-          MNT=$(mktemp -d); hdiutil attach -nobrowse -quiet -mountpoint "$MNT" dist/Grab-mac-arm64.dmg
-          test -d "$MNT/Grab.app" && test -L "$MNT/Applications" && echo "✓ dmg has the app + Applications shortcut"
-          hdiutil detach -quiet "$MNT"
           L=~/Library/Logs/Grab
           rm -rf /Applications/Grab.app "$L"; ditto "$APP" /Applications/Grab.app
           # 1. full self test: UI boots, catalog loads, search works, installs Rectangle (dmg) + AppCleaner (zip), finds them, uninstalls
@@ -58,7 +73,7 @@ jobs:
           for i in $(seq 1 90); do grep -q "launched OK" $L/update.log 2>/dev/null && break; sleep 1; done
           grep -q "launched OK" $L/update.log && echo "✓ update swapped and relaunched" || { echo "✗ swap did not relaunch"; cat $L/update.log $L/grab.log; exit 1; }
           sleep 15
-          P2=$(pgrep -f "/Applications/Grab.app/Contents/MacOS/Grab" | head -1)
+          P2=$(pgrep -u "$(id -u)" -f "/Applications/Grab.app/Contents/MacOS/Grab" | head -1)
           [ -n "$P2" ] && [ "$P2" != "$P1" ] && echo "✓ new process after update (pid $P2) still running after 15s" || { echo "✗ app not running after update"; cat $L/update.log $L/grab.log; exit 1; }
           [ "$(grep -c "boot $V" $L/grab.log)" -ge 2 ] && echo "✓ booted twice, version $V" || { echo "✗ expected two boots"; cat $L/grab.log; exit 1; }
           [ "$(grep -c "swapping" $L/update.log)" = "1" ] && echo "✓ swapped exactly once (no update loop)" || { echo "✗ update ran more than once"; cat $L/update.log; exit 1; }
@@ -67,7 +82,7 @@ jobs:
           grep -E "UNCAUGHT|UNHANDLED|renderer ERROR" $L/grab.log && { echo "✗ errors after update"; exit 1; } || echo "✓ no errors after update"
           cat $L/update.log
           kill $P2 || true
-          for f in dist/Grab-mac-arm64.dmg dist/Grab-mac-arm64.zip; do s=$(stat -f%z "$f"); [ "$s" -gt 50000000 ] && echo "✓ $f $s bytes" || { echo "✗ $f too small"; exit 1; }; done
+          for f in dist/Grab-mac-arm64.zip; do s=$(stat -f%z "$f"); [ "$s" -gt 50000000 ] && echo "✓ $f $s bytes" || { echo "✗ $f too small"; exit 1; }; done
       - id: v
         run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
       - name: Release notes (the bullet list in the release commit's message)
@@ -81,24 +96,57 @@ jobs:
             echo "Windows: run **Grab-win-x64.exe** (if SmartScreen shows up: More info → Run anyway)."
           } > release-notes.md
           cat release-notes.md
-      - uses: softprops/action-gh-release@v2
+      - name: Publish the zip (the updater's file) as soon as it passed the gate
         if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.v.outputs.version }}
           name: Grab ${{ steps.v.outputs.version }}
-          files: |
-            dist/*.dmg
-            dist/*.zip
+          files: dist/Grab-mac-arm64.zip
+          body_path: release-notes.md
+      - name: DMG (hard time limit and one retry, hdiutil can hang)
+        run: |
+          APP=$(ls -d dist/mac*/Grab.app | head -1)
+          STAGE=$(mktemp -d); cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
+          ok=0
+          for attempt in 1 2; do
+            rm -f dist/Grab-mac-arm64.dmg
+            if bash .github/ci/limit.sh 300 hdiutil create -volname Grab -srcfolder "$STAGE" -ov -format UDZO -quiet dist/Grab-mac-arm64.dmg; then ok=1; break; fi
+            echo "::warning::hdiutil attempt $attempt failed"
+            for v in "/Volumes/Grab" "/Volumes/Grab "[0-9]*; do if [ -d "$v" ]; then hdiutil detach -force "$v" || true; fi; done
+            sleep 5
+          done
+          [ "$ok" = 1 ] || { echo "✗ could not create the DMG"; exit 1; }
+          MNT=$(mktemp -d); hdiutil attach -nobrowse -quiet -mountpoint "$MNT" dist/Grab-mac-arm64.dmg
+          test -d "$MNT/Grab.app" && test -L "$MNT/Applications" && echo "✓ dmg has the app + Applications shortcut" || { echo "✗ dmg is missing the app or the Applications shortcut"; hdiutil detach -quiet "$MNT"; exit 1; }
+          codesign --verify --deep --strict "$MNT/Grab.app" && echo "✓ dmg app signature valid" || { hdiutil detach -quiet "$MNT"; exit 1; }
+          hdiutil detach -quiet "$MNT"
+          s=$(stat -f%z dist/Grab-mac-arm64.dmg); [ "$s" -gt 50000000 ] && echo "✓ dmg $s bytes" || { echo "✗ dmg too small ($s)"; exit 1; }
+      - name: Add the DMG to the release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: Grab ${{ steps.v.outputs.version }}
+          files: dist/Grab-mac-arm64.dmg
           body_path: release-notes.md
 
   win:
     runs-on: windows-latest
-    needs: mac
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
-      - run: npm ci --no-audit --no-fund
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci --no-audit --no-fund --prefer-offline
       - name: Unit tests
         run: node scripts/unit-test.js
       - run: npx electron-builder --win nsis --x64 --publish never
@@ -131,11 +179,28 @@ jobs:
           if ($p.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'SELFTEST PASS' -Quiet)) { throw "self test failed (exit $($p.ExitCode))" }
           if (Select-String -Path $log -Pattern 'UNCAUGHT|UNHANDLED|renderer ERROR' -Quiet) { throw "errors in log" }
           "✓ Windows self test passed"
-      - id: v
-        shell: bash
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
-      - uses: softprops/action-gh-release@v2
-        if: github.ref == 'refs/heads/main'
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: v${{ steps.v.outputs.version }}
-          files: dist/*.exe
+          name: win
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  win-release:
+    # adds the .exe once the mac job has published the release (the mac release never waits for Windows)
+    needs: [mac, win]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: win
+          path: dist
+      - name: Add the .exe to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T="v$(node -p "require('./package.json').version")"
+          ls -la dist
+          gh release upload "$T" dist/*.exe --clobber
