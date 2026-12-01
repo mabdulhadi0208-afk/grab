@@ -24,6 +24,7 @@ const SHOTS = [
   ['downloads', { upd: 'downloading' }, [click('[data-view="downloads"]'), `setTimeout(() => __demo.emit('job', { id: 9, itemId: 'raycast', name: 'Raycast', verb: 'install', state: 'done', result: 'installed', pct: 100, msg: 'Installed', created: Date.now() - 999999 }), 2400)`]],
   ['saved', {}, [click('[data-view="saved"]')]],
   ['settings', { upd: 'ready' }, [click('[data-view="settings"]')]],
+  ['settings-grab', {}, [click('[data-view="settings"]'), `setTimeout(() => document.querySelector('#upd-line').scrollIntoView({ block: 'center' }), 300)`]],
   ['whats-new', {}, [click('[data-view="settings"]'), `setTimeout(() => document.querySelector('[data-whatsnew]').click(), 300)`]],
   ['uninstall-dialog', {}, [click('[data-view="installed"]'), `setTimeout(() => document.querySelector('[data-remove="discord"]').click(), 300)`]],
   ['access', { access: 'denied' }, []],

@@ -345,6 +345,13 @@ input:focus-visible { outline: none; }
 .acc { display: inline-flex !important; align-items: center; gap: 5px; margin-left: 4px !important; font-weight: 600; }
 .acc svg { width: 13px; height: 13px; }
 .acc.ok { color: var(--ok); } .acc.bad { color: var(--bad); }
+/* 2.3.2: the signature seal next to the version in Settings: it slides in and its check pops, once */
+#upd-seal { display: inline !important; margin: 0 !important; }
+.acc.seal { margin-left: 10px !important; font: 600 11px/1 var(--font); letter-spacing: .02em; padding: 4px 8px 4px 6px; border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 40%, transparent); vertical-align: 2px; animation: sealIn .55s var(--ease) both; }
+.acc.seal svg { width: 11px; height: 11px; animation: sealChk .5s .25s var(--ease) both; }
+@keyframes sealIn { from { opacity: 0; transform: translateX(-6px); } }
+@keyframes sealChk { from { opacity: 0; transform: scale(.3); } }
+@media (prefers-reduced-motion: reduce) { .acc.seal, .acc.seal svg { animation: none; } }
 
 /* ---------- the detail sheet ---------- */
 .sheet-back { position: fixed; inset: 0; z-index: 40; background: rgba(13, 12, 10, .32); opacity: 0; transition: opacity .35s var(--ease); }

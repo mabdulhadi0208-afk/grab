@@ -2,6 +2,11 @@ name: Build & Release
 # The mac job builds, gates and publishes the zip first (what the in-app updater downloads), then makes the DMG and adds it.
 # win builds and runs its own gate at the same time, and adds the .exe to the release once the mac job has published it:
 # a Windows failure fails the run but never holds back or undoes the Mac release.
+# Mac signing (2.3.2): with the CSC_LINK secret (base64 .p12 of the Developer ID Application certificate) and
+# CSC_KEY_PASSWORD, electron-builder signs every binary inside out with the hardened runtime, a secure timestamp and
+# build/entitlements.mac*.plist, then notarizes (APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID) and staples the app
+# before the zip is made; the DMG is signed, notarized and stapled by .github/ci/devid.sh. A failed notarization fails the
+# run. Without CSC_LINK: ad-hoc, as before. The Windows job never sees these secrets.
 on:
   push:
     branches: [main]
@@ -20,7 +25,8 @@ jobs:
     # the owner's own Mac (labels self-hosted, macOS, ARM64, lumen-builder); otherwise on GitHub's macos-latest.
     # (Intel runners queue less, but the release gate runs the arm64 app, so it needs Apple Silicon.)
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","macOS","ARM64","lumen-builder"]') || 'macos-latest' }}
-    timeout-minutes: 60
+    # notarization (the app, then the DMG) can take a while on Apple's side: each has its own limit inside this one
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,13 +42,41 @@ jobs:
       - run: npm ci --no-audit --no-fund --prefer-offline
       - name: Unit tests
         run: node scripts/unit-test.js
-      - name: Package + sign (ad-hoc) + zip
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - name: Signing identity (Developer ID when the CSC_LINK secret exists, otherwise ad-hoc)
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$CSC_LINK" ]; then
+            bash .github/ci/devid.sh keychain
+            echo "SIGN_MODE=devid" >> "$GITHUB_ENV"
+          else
+            echo "SIGN_MODE=adhoc" >> "$GITHUB_ENV"
+            echo "::warning title=signing::no CSC_LINK secret: ad-hoc signing, not notarized"
+          fi
+      - name: Package, sign, notarize and staple, then zip (notarization gets up to 45 minutes)
+        timeout-minutes: 50
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -e
-          npx electron-builder --mac dir --arm64 --publish never
-          APP=$(ls -d dist/mac*/Grab.app | head -1)
-          codesign --force --deep --sign - "$APP"
+          if [ "$SIGN_MODE" = devid ]; then
+            # signs inside out (hardened runtime, timestamp, entitlements), notarizes and staples the app; fails if any of it fails
+            export CSC_IDENTITY_AUTO_DISCOVERY=true
+            bash .github/ci/limit.sh 2700 npx electron-builder --mac dir --arm64 --publish never -c.forceCodeSigning=true
+            APP=$(ls -d dist/mac*/Grab.app | head -1)
+            bash .github/ci/devid.sh check-app "$APP"
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            npx electron-builder --mac dir --arm64 --publish never -c.mac.identity=null
+            APP=$(ls -d dist/mac*/Grab.app | head -1)
+            codesign --force --deep --sign - "$APP"
+          fi
+          # the zip is made from the stapled app, so the ticket travels with every update
           ( cd "$(dirname "$APP")" && ditto -c -k --sequesterRsrc --keepParent Grab.app ../Grab-mac-arm64.zip )
           ls -la dist/*.zip
       - name: Release gate (app really installs apps, and survives its own update)
@@ -92,7 +126,7 @@ jobs:
             echo
             git log -1 --format=%B | grep -E '^[[:space:]]*[-*] ' || true
             echo
-            echo "Mac: download **Grab-mac-arm64.dmg**, drag Grab to Applications, then right-click it → Open the first time."
+            if [ "$SIGN_MODE" = devid ]; then echo "Mac: download **Grab-mac-arm64.dmg** and drag Grab to Applications. It is signed and notarized, so it opens with a double-click."; else echo "Mac: download **Grab-mac-arm64.dmg**, drag Grab to Applications, then right-click it → Open the first time."; fi
             echo "Windows: run **Grab-win-x64.exe** (if SmartScreen shows up: More info → Run anyway)."
           } > release-notes.md
           cat release-notes.md
@@ -104,7 +138,12 @@ jobs:
           name: Grab ${{ steps.v.outputs.version }}
           files: dist/Grab-mac-arm64.zip
           body_path: release-notes.md
-      - name: DMG (hard time limit and one retry, hdiutil can hang)
+      - name: DMG (hard time limit and one retry, hdiutil can hang), then sign, notarize and staple it
+        timeout-minutes: 60
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           APP=$(ls -d dist/mac*/Grab.app | head -1)
           STAGE=$(mktemp -d); cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
@@ -117,6 +156,12 @@ jobs:
             sleep 5
           done
           [ "$ok" = 1 ] || { echo "✗ could not create the DMG"; exit 1; }
+          if [ "$SIGN_MODE" = devid ]; then
+            bash .github/ci/devid.sh sign dist/Grab-mac-arm64.dmg
+            bash .github/ci/limit.sh 2700 bash .github/ci/devid.sh notarize dist/Grab-mac-arm64.dmg
+            bash .github/ci/devid.sh staple dist/Grab-mac-arm64.dmg
+            bash .github/ci/devid.sh check-dmg dist/Grab-mac-arm64.dmg
+          fi
           MNT=$(mktemp -d); hdiutil attach -nobrowse -quiet -mountpoint "$MNT" dist/Grab-mac-arm64.dmg
           test -d "$MNT/Grab.app" && test -L "$MNT/Applications" && echo "✓ dmg has the app + Applications shortcut" || { echo "✗ dmg is missing the app or the Applications shortcut"; hdiutil detach -quiet "$MNT"; exit 1; }
           codesign --verify --deep --strict "$MNT/Grab.app" && echo "✓ dmg app signature valid" || { hdiutil detach -quiet "$MNT"; exit 1; }
@@ -130,6 +175,9 @@ jobs:
           name: Grab ${{ steps.v.outputs.version }}
           files: dist/Grab-mac-arm64.dmg
           body_path: release-notes.md
+      - name: Take the signing keychain off this Mac
+        if: always()
+        run: bash .github/ci/devid.sh cleanup
 
   win:
     runs-on: windows-latest

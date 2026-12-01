@@ -12,7 +12,7 @@ Grab is part of the Lumen family. Since 2.2 it wears the family's calm Maison lo
 
 ## Download
 
-- Mac: https://github.com/mabdulhadi0208-afk/grab/releases/latest/download/Grab-mac-arm64.dmg. Drag Grab to Applications, then right-click → Open the first time.
+- Mac: https://github.com/mabdulhadi0208-afk/grab/releases/latest/download/Grab-mac-arm64.dmg. Drag Grab to Applications and open it. Since 2.3.2 Grab is signed with a Developer ID and notarized by Apple, so it opens without a warning and macOS keeps its App Management permission across updates.
 - Windows: https://github.com/mabdulhadi0208-afk/grab/releases/latest/download/Grab-win-x64.exe. If SmartScreen appears, click More info → Run anyway.
 
 ## Dev
@@ -27,3 +27,5 @@ xvfb-run -a npx electron scripts/perf.js --no-sandbox    # first card, section s
 ```
 
 Pushing to `main` builds the Mac DMG and Windows installer, runs the release gate, and publishes a GitHub release tagged with the version from `package.json`. Bump the version before every release.
+
+Mac signing: with the `CSC_LINK` secret (Developer ID Application, base64 .p12) and `CSC_KEY_PASSWORD`, CI signs with the hardened runtime (`build/entitlements.mac*.plist`: JIT for Electron, Apple Events to ask apps to quit), notarizes and staples the app before zipping it, and signs, notarizes and staples the DMG (`.github/ci/devid.sh`; `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`). A failed notarization fails the release. Without `CSC_LINK` it signs ad-hoc as before. The updater never checks signatures (version and size guard the install), so ad-hoc copies update to signed ones.

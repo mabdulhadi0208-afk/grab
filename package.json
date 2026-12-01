@@ -1,7 +1,7 @@
 {
   "name": "grab",
   "productName": "Grab",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "description": "Grab: search any app and install it in one click, straight from the official source. No browser, no fake download buttons.",
   "main": "src/main.js",
   "author": "Grab",
@@ -31,8 +31,10 @@
     "mac": {
       "category": "public.app-category.utilities",
       "target": ["dmg", "zip"],
-      "hardenedRuntime": false,
-      "identity": null,
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.inherit.plist",
       "icon": "build/icon.png",
       "artifactName": "${productName}-mac-${arch}.${ext}"
     },

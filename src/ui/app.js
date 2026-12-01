@@ -445,7 +445,7 @@
         <div class="set"><div><b>Export and import</b><span>Save your saved apps, recent searches and settings to a file, and bring them back on another ${isMac() ? 'Mac' : 'PC'}.</span></div><div class="acts"><button class="btn" data-prefs-export>${I.dl}Export</button><button class="btn" data-prefs-import>${I.up}Import</button></div></div>
         <div class="set"><div><b>Keyboard shortcuts</b><span>Every shortcut on one sheet. Press ? anywhere to open it.</span></div><button class="btn" data-keys>${I.spark}Show shortcuts</button></div></div>
       <div class="set-card"><h3>Grab</h3>
-        <div class="set"><div><b>Grab ${esc(S.info.version || '')}</b><span id="upd-line">${esc(updLine())}</span></div><div class="acts" id="upd-acts">${updActs()}</div></div>
+        <div class="set"><div><b>Grab ${esc(S.info.version || '')}<span id="upd-seal">${sealChip()}</span></b><span id="upd-line">${esc(updLine())}</span></div><div class="acts" id="upd-acts">${updActs()}</div></div>
         ${isMac() ? `<div class="set"><div><b>App Management</b><span>macOS has to allow Grab to update and remove other apps. <span id="acc-line">${accessLine()}</span></span></div><button class="btn" data-access-sheet>${I.shield}${accessState === 'allowed' ? 'How it works' : 'Turn it on'}</button></div>` : ''}
         <div class="set"><div><b>What's new</b><span>See what changed in Grab ${esc(WHATS_NEW.release || WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div></div>`, 'settings');
   }
@@ -456,6 +456,8 @@
       ready: `Grab ${v} is downloaded and checked. Restart to switch; it takes a few seconds.`, error: `The last check hit a snag${U.error ? ': ' + String(U.error).slice(0, 80) : ''}.`,
       uptodate: 'You have the latest version. Grab checks for updates by itself.' })[U.status] || 'Updates download in the background and install when you restart.';
   }
+  // 2.3.2: the signature seal, when this copy is signed by its developer (read from its own signature)
+  const sealChip = () => U.signed && U.signed.name ? `<span class="acc ok seal" title="${esc(`Signed by ${U.signed.name} (Developer ID, team ${U.signed.team})${U.signed.notarized ? ', notarized by Apple' : ''}`)}">${I.check}${U.signed.notarized ? 'Signed and notarized' : 'Signed'}</span>` : '';
   const updActs = () => U.status === 'ready' ? `<button class="btn btn-solid" data-upd-restart>${I.up}Restart now</button>` : `<button class="btn" data-upd-check>${I.up}Check for updates</button>`;
   // ---------- 2.3: selections glide (one moving layer) and lists reorder with FLIP ----------
   // The rail's selection is one ink pill that slides to the section you pick; every switch (.seg) has its own pill.
@@ -652,23 +654,30 @@
     });
   }
   // the What's new sheet shows ONLY this version's changes, once, after Grab updates to it (rewrite it every release)
-  const WHATS_NEW = { version: '2.3', release: '2.3.1', lead: 'A tidy-up for the immersive one: the right numbers, icons you can see, and updates that slide away.', items: [
-    ['The right version, everywhere', 'The side rail and Settings now show the version of Grab you are running. 2.3.0 could still say 2.2.0.'],
-    ['Dark icons you can see', 'On dark covers, like a starter pack or an app page, every icon sits on a soft paper plate, so dark icons such as Docker no longer vanish.'],
-    ['Updates that slide away', 'When an update finishes, its row fades out and the rest of the list glides up into place.'],
+  const WHATS_NEW = { version: '2.3', release: '2.3.2', lead: 'Signed and notarized: macOS opens Grab without a warning, and its permission stays put.', items: [
+    ['Signed and notarized', 'Grab is now signed and notarized by its developer, so macOS opens it without warnings and permissions stay granted across updates.'],
+    ['Grant it once more', 'Turn Grab on in App Management once more after this update, and from now on it sticks. Grab asks right after this sheet if it needs to.'],
+    ['A seal in Settings', 'Settings shows Signed next to your version of Grab when your copy is signed by its developer, read from its own signature.'],
   ] };
+  // 2.3.2: the App Management sheet waits for What's new to close instead of replacing it
+  let wnOpen = null;
   function whatsNew() {
-    return dialog({ wide: true, film: true, eye: "What's new", title: `Grab ${esc(WHATS_NEW.release || WHATS_NEW.version)}`, lead: WHATS_NEW.lead,
+    return (wnOpen = dialog({ wide: true, film: true, eye: "What's new", title: `Grab ${esc(WHATS_NEW.release || WHATS_NEW.version)}`, lead: WHATS_NEW.lead,
       body: `<ul class="wn-list">${WHATS_NEW.items.map(([t, d], i) => `<li style="--i:${i}"><i>${String(i + 1).padStart(2, '0')}</i><div><b>${esc(t)}</b>${esc(d)}</div></li>`).join('')}</ul>`,
-      buttons: [{ label: "Let's go", cls: 'btn-solid', value: true }] });
+      buttons: [{ label: "Let's go", cls: 'btn-solid', value: true }] }).finally(() => { wnOpen = null; }));
   }
   // ---------- App Management (Mac): Grab needs it to update and remove apps ----------
-  let accessOpen = false, accessState = 'allowed'
+  let accessOpen = false, accessState = 'allowed', wnPending = null
   async function checkAccess() { try { accessState = await G.access() } catch { accessState = 'unknown' } const line = $('#acc-line'); if (line) line.innerHTML = accessLine(); return accessState }
   const accessLine = () => accessState === 'allowed' ? `<span class="acc ok">${I.check}On</span>` : accessState === 'denied' ? `<span class="acc bad">${I.x}Off</span>` : `<span class="acc">Not checked yet</span>`
   async function accessSheet(why, force = false) {
     if (accessOpen || !isMac()) return
     accessOpen = true
+    if (wnPending || wnOpen) {
+      if (wnPending) await wnPending.catch(() => {})
+      while (wnOpen) await wnOpen.catch(() => {})
+      if (!force && await checkAccess() === 'allowed') { accessOpen = false; return }   // switched on while What's new was up
+    }
     const on = accessState === 'allowed'
     const v = await dialog({ eye: 'One permission', title: on ? 'Grab can update your apps' : 'Let Grab update your apps',
       lead: on ? 'App Management is on, so Grab can update and remove apps in Applications.' : (why || 'macOS asks you to allow apps that update or remove other apps. Grab needs it to install updates.'),
@@ -1090,11 +1099,11 @@
       setTimeout(() => toast(`Updated to Grab ${u.justUpdated}`), 900);
       // 2.2.1: a patch shows its own What's new to people who already saw the minor's (keyed by the exact release)
       const vv = String(u.justUpdated).split('.').slice(0, 2).join('.'), sk = 'grab-seen-' + (WHATS_NEW.release && String(u.justUpdated) === WHATS_NEW.release ? WHATS_NEW.release : vv);
-      if (vv === WHATS_NEW.version && !store.get(sk, false)) { store.set(sk, true); store.set('grab-seen-' + vv, true); setTimeout(whatsNew, 1400); }
+      if (vv === WHATS_NEW.version && !store.get(sk, false)) { store.set(sk, true); store.set('grab-seen-' + vv, true); wnPending = new Promise(res => setTimeout(() => { whatsNew(); wnPending = null; res(); }, 1400)); }
     }
   }
   G.onUpdater(renderUpd);
-  function syncUpdRow() { const l = $('#upd-line'), a = $('#upd-acts'); if (l) l.textContent = updLine(); if (a && a.dataset.s !== U.status) { a.dataset.s = U.status; a.innerHTML = updActs(); } }
+  function syncUpdRow() { const l = $('#upd-line'), a = $('#upd-acts'), sl = $('#upd-seal'); if (l) l.textContent = updLine(); if (sl && sl.dataset.k !== String(!!U.signed)) { sl.dataset.k = String(!!U.signed); sl.innerHTML = sealChip(); } if (a && a.dataset.s !== U.status) { a.dataset.s = U.status; a.innerHTML = updActs(); } }
   $('#self-btn').addEventListener('click', async () => {
     const s = U.status;
     if (s === 'error') { G.updCheck().catch(() => {}); return; }
@@ -1129,6 +1138,7 @@
     if (!store.get('grab-seen-2.0', false)) { const was1x = store.get('grab-theme', null) != null || store.get('grab-saved', null) != null; store.set('grab-seen-2.0', true); if (was1x && !S.greeted) setTimeout(whatsNew, 900); }
     G.ready();
     // Mac: can Grab update and remove apps? Ask when you open Grab if it cannot (and once, at the start, when unsure)
-    if (isMac()) setTimeout(async () => { const st = await checkAccess(); if (st === 'denied' || (st === 'unknown' && !store.get('grab-access-asked', 0))) accessSheet() }, 1600)
+    // 2.3.2: right after an update the switch may be off again because Grab is signed by its developer now; say so
+    if (isMac()) setTimeout(async () => { const st = await checkAccess(); if (st === 'denied' || (st === 'unknown' && !store.get('grab-access-asked', 0))) accessSheet(U.justUpdated && st === 'denied' ? 'Grab is signed by its developer now, so macOS asks once more. Turn Grab on in App Management again and it stays on across every update.' : undefined) }, 1600)
   })().catch(e => { console.warn('boot failed', e && e.message); G.ready(); });
 })();

@@ -81,6 +81,8 @@ const UPD = {
   installing: { status: 'installing', latest: 'v' + NEXT, current: PV, progress: 100 },
   error: { status: 'error', latest: 'v' + NEXT, current: PV, error: 'GitHub did not answer' },
 };
+// 2.3.2: a Developer ID signed, notarized copy (the seal in Settings)
+for (const k of Object.keys(UPD)) UPD[k].signed = { name: 'Nauman Munir', team: 'F44TV4P765', ours: true, notarized: true };
 const L = { catalog: [], job: [], scan: [], updater: [] };
 const on = (k) => (fn) => { L[k].push(fn); return () => {}; };
 const ok = (v) => Promise.resolve(v);

@@ -12,7 +12,7 @@ const IS_WIN = process.platform === 'win32';
 const ASSET = IS_WIN ? 'Grab-win-x64.exe' : `Grab-mac-${process.arch}.zip`;
 const POLL_MS = 60 * 1000;
 
-const state = { status: 'idle', latest: null, url: null, size: 0, progress: 0, bytes: 0, speed: 0, error: null, staged: null, justUpdated: null };
+const state = { status: 'idle', signed: null, latest: null, url: null, size: 0, progress: 0, bytes: 0, speed: 0, error: null, staged: null, justUpdated: null };
 let send = () => {}, timer = null, lastTag = null, polling = false, abortCtl = null, lastFocus = 0;
 
 const updDir = () => path.join(app.getPath('userData'), 'update');
@@ -36,6 +36,25 @@ function stagedVersion(appPath) {
   } catch { return null; }
 }
 function clearStaged() { U.rmrf(updDir()); state.staged = null; }
+
+// 2.3.2: who signed this copy, for the seal in Settings and on the update card. `codesign -dv` names the certificate and
+// team, and Gatekeeper's own verdict says whether Apple notarized it. Read once, a few seconds after launch. The updater
+// never accepts or refuses an update by its signature (the version and the size guard the install), so ad-hoc copies
+// update to the Developer ID ones as before.
+const TEAM = 'F44TV4P765';
+function parseSigner(cs, gk) {
+  const t = String(cs || ''), team = (/^TeamIdentifier=(\S+)/m.exec(t) || [])[1];
+  const who = (/^Authority=Developer ID Application: (.+?)(?: \([A-Z0-9]{10}\))?$/m.exec(t) || [])[1];
+  if (!team || team === 'not set' || !who) return null;
+  return { name: who.trim(), team, ours: team === TEAM, notarized: /source=Notarized Developer ID/.test(String(gk || '')) };
+}
+async function readSigner() {
+  const b = bundlePath(); if (!b || IS_WIN) return null;
+  const cs = await U.run('/usr/bin/codesign', ['-dv', '--verbose=2', b], { timeout: 15000 }), t = cs.out + '\n' + cs.err;
+  if (!/TeamIdentifier=/.test(t)) return null;
+  const gk = await U.run('/usr/sbin/spctl', ['-a', '-vv', '-t', 'exec', b], { timeout: 15000 });
+  return parseSigner(t, gk.out + '\n' + gk.err);
+}
 
 // Latest tag via the releases/latest redirect: no API key, no API rate limit.
 async function latestTag() {
@@ -209,6 +228,7 @@ function start(sender, { autoCheck = true } = {}) {
   const staged = IS_WIN ? path.join(updDir(), ASSET) : path.join(updDir(), 'Grab.app');
   if (!IS_WIN && fs.existsSync(staged)) { const sv = stagedVersion(staged); if (sv && newer(sv, app.getVersion())) { state.staged = staged; state.status = 'ready'; state.latest = 'v' + sv; } else clearStaged(); }
   else if (IS_WIN) clearStaged();
+  if (process.platform === 'darwin' && app.isPackaged) setTimeout(() => readSigner().then(sg => { if (sg) { log('signed by', sg.name, sg.team, sg.notarized ? 'notarized' : 'not notarized'); set({ signed: sg }); } }).catch(() => {}), 2500);
   if (!autoCheck) return;
   setTimeout(() => check(false), 3000);
   timer = setInterval(poll, POLL_MS);
@@ -216,4 +236,4 @@ function start(sender, { autoCheck = true } = {}) {
   app.on('browser-window-focus', () => { if (Date.now() - lastFocus > 5 * 60e3) { lastFocus = Date.now(); poll(); } });
 }
 
-module.exports = { start, check, download, install, cancel, state: pub, selfTestSwap };
+module.exports = { start, check, download, install, cancel, state: pub, selfTestSwap, _parseSigner: parseSigner };

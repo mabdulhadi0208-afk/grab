@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Grab.app itself, signed with the hardened runtime (Developer ID, 2.3.2). Only what Grab really uses:
+     allow-jit and allow-unsigned-executable-memory: Electron's V8 needs them to run JavaScript (and sql.js's WebAssembly).
+     automation.apple-events: Grab asks an app to quit before it updates or removes it (osascript "tell application ... to
+     quit"), which the hardened runtime blocks without it. App Management is a permission people grant, not an entitlement. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
+</plist>

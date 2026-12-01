@@ -249,6 +249,29 @@ async function t(name, fn) { try { await fn(); pass++; console.log('ok  ', name)
     for (const l of loops) assert(/slide|spin|blink|pulse/.test(l), 'only loading indicators loop: ' + l);
   });
 
+  await t('2.3.2: the signature seal reads a Developer ID signature, never an ad-hoc one', () => {
+    const PS = require('../src/updater')._parseSigner;
+    const cs = 'Authority=Developer ID Application: Nauman Munir (F44TV4P765)\nAuthority=Developer ID Certification Authority\nAuthority=Apple Root CA\nTimestamp=1 Dec 2026\nTeamIdentifier=F44TV4P765\n';
+    const sg = PS(cs, '/Applications/Grab.app: accepted\nsource=Notarized Developer ID\n');
+    assert(sg && sg.name === 'Nauman Munir' && sg.team === 'F44TV4P765' && sg.ours && sg.notarized);
+    assert.strictEqual(PS(cs, 'rejected').notarized, false);
+    assert.strictEqual(PS('Signature=adhoc\nTeamIdentifier=not set\n', ''), null);
+    assert.strictEqual(PS('', ''), null);
+  });
+
+  await t('2.3.2: the Mac build signs with the hardened runtime and only the entitlements Grab uses', () => {
+    const mac = require('../package.json').build.mac;
+    assert(mac.hardenedRuntime === true && mac.identity === undefined && mac.entitlements && mac.entitlementsInherit, 'hardened runtime, CI picks the identity');
+    const keys = f => [...fs.readFileSync(path.join(__dirname, '..', f), 'utf8').matchAll(/<key>([^<]+)<\/key>/g)].map(m => m[1]).sort().join(' ');
+    assert.strictEqual(keys(mac.entitlements), 'com.apple.security.automation.apple-events com.apple.security.cs.allow-jit com.apple.security.cs.allow-unsigned-executable-memory');
+    assert.strictEqual(keys(mac.entitlementsInherit), 'com.apple.security.cs.allow-jit com.apple.security.cs.allow-unsigned-executable-memory');
+    const wf = fs.readFileSync(path.join(__dirname, '../.github/workflows/build.yml'), 'utf8');
+    assert(/secrets\.CSC_LINK/.test(wf) && /devid\.sh check-app/.test(wf) && /devid\.sh notarize dist\/Grab-mac-arm64\.dmg/.test(wf) && /-c\.mac\.identity=null/.test(wf), 'Developer ID with notarization, ad-hoc fallback');
+    assert(wf.indexOf('check-app') < wf.indexOf('ditto -c -k'), 'the app is stapled before it is zipped');
+    const win = wf.slice(wf.indexOf('\n  win:'), wf.indexOf('\n  win-release:'));
+    assert(!/CSC_LINK|APPLE_ID/.test(win), 'the Windows job never sees the Mac signing secrets');
+  });
+
   await t('ui files parse', () => {
     for (const f of ['app.js', 'jelly.js']) new Function(fs.readFileSync(path.join(__dirname, '../src/ui', f), 'utf8'));
     for (const f of ['main.js', 'preload.js', 'mac.js', 'win.js']) require('vm').createScript ? new (require('vm').Script)(require('module').wrap(fs.readFileSync(path.join(__dirname, '../src', f), 'utf8'))) : 0;
