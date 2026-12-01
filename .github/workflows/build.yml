@@ -26,7 +26,7 @@ jobs:
     # (Intel runners queue less, but the release gate runs the arm64 app, so it needs Apple Silicon.)
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","macOS","ARM64","lumen-builder"]') || 'macos-latest' }}
     # notarization (the app, then the DMG) can take a while on Apple's side: each has its own limit inside this one
-    timeout-minutes: 150
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,7 +55,7 @@ jobs:
             echo "::warning title=signing::no CSC_LINK secret: ad-hoc signing, not notarized"
           fi
       - name: Package, sign, notarize and staple, then zip (notarization gets up to 45 minutes)
-        timeout-minutes: 50
+        timeout-minutes: 160
         env:
           CSC_LINK: ""
           CSC_KEY_PASSWORD: ""
@@ -70,7 +70,7 @@ jobs:
             # never given CSC_LINK, which would make it build a second keychain of its own (that failed to unlock on CI)
             unset CSC_LINK CSC_KEY_PASSWORD
             export CSC_KEYCHAIN="$DEVID_KEYCHAIN" CSC_NAME="$DEVID_SIGN" CSC_IDENTITY_AUTO_DISCOVERY=true
-            bash .github/ci/limit.sh 2700 npx electron-builder --mac dir --arm64 --publish never -c.forceCodeSigning=true
+            bash .github/ci/limit.sh 9000 npx electron-builder --mac dir --arm64 --publish never -c.forceCodeSigning=true
             APP=$(ls -d dist/mac*/Grab.app | head -1)
             bash .github/ci/devid.sh check-app "$APP"
           else
@@ -142,7 +142,7 @@ jobs:
           files: dist/Grab-mac-arm64.zip
           body_path: release-notes.md
       - name: DMG (hard time limit and one retry, hdiutil can hang), then sign, notarize and staple it
-        timeout-minutes: 60
+        timeout-minutes: 160
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
@@ -161,7 +161,7 @@ jobs:
           [ "$ok" = 1 ] || { echo "✗ could not create the DMG"; exit 1; }
           if [ "$SIGN_MODE" = devid ]; then
             bash .github/ci/devid.sh sign dist/Grab-mac-arm64.dmg
-            bash .github/ci/limit.sh 2700 bash .github/ci/devid.sh notarize dist/Grab-mac-arm64.dmg
+            bash .github/ci/limit.sh 9000 bash .github/ci/devid.sh notarize dist/Grab-mac-arm64.dmg
             bash .github/ci/devid.sh staple dist/Grab-mac-arm64.dmg
             bash .github/ci/devid.sh check-dmg dist/Grab-mac-arm64.dmg
           fi
