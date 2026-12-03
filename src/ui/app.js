@@ -22,6 +22,9 @@
   };
   const isMac = () => S.info.platform === 'darwin';
   const view = $('#view');
+  // 2.4, live interface updates: was this page just reloaded onto a new interface (live=1), and which screen to come
+  // back to (route)
+  const QS = new URLSearchParams(location.search), LIVE_RELOAD = QS.get('live') === '1';
 
   const I = {
     check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -447,7 +450,43 @@
       <div class="set-card"><h3>Grab</h3>
         <div class="set"><div><b>Grab ${esc(S.info.version || '')}<span id="upd-seal">${sealChip()}</span></b><span id="upd-line">${esc(updLine())}</span></div><div class="acts" id="upd-acts">${updActs()}</div></div>
         ${isMac() ? `<div class="set"><div><b>App Management</b><span>macOS has to allow Grab to update and remove other apps. <span id="acc-line">${accessLine()}</span></span></div><button class="btn" data-access-sheet>${I.shield}${accessState === 'allowed' ? 'How it works' : 'Turn it on'}</button></div>` : ''}
+        ${liveRow()}
         <div class="set"><div><b>What's new</b><span>See what changed in Grab ${esc(WHATS_NEW.release || WHATS_NEW.version)}.</span></div><button class="btn" data-whatsnew>${I.spark}What's new</button></div></div>`, 'settings');
+  }
+  // 2.4: live interface updates. Which interface runs, and the way back to the one that came with the app.
+  function liveRow() {
+    const L = S.live; if (!L) return '';
+    const label = L.live ? `Interface ${L.n} (live)` : L.builtIn && L.available ? 'Built-in interface (chosen)' : 'Built-in interface';
+    const hint = 'New screens and fixes arrive the moment they are made, without a download or a restart. Grab asks GitHub every few minutes for new screens; it sends nothing about you. If a new interface ever misbehaves, the built-in one comes back on its own.';
+    const ctl = L.live ? `<button class="btn" data-live-builtin>${I.up}Use the built-in interface</button>` : L.builtIn ? `<button class="btn" data-live-on>${I.bolt}Use live interface updates</button>` : '';
+    return `<div class="set" id="liverow"><div><b>${esc(label)}</b><span>${hint}</span></div>${ctl}</div>`;
+  }
+  async function liveChoose(builtIn) {
+    const r = await G.liveUIBuiltIn(builtIn).catch(() => null);
+    if (!r) return;
+    S.live = r;
+    if (!r.changed) { const y = view.scrollTop; render(); view.scrollTop = y; if (!builtIn) toast('Live interface updates are on'); }
+    // changed: the main process reloads the window on the other interface, back on this screen
+  }
+  // What the main process asks before it reloads the window onto a new interface: how long since the last input, whether
+  // anything is in progress (an install, update or download, a sheet or dialog, a Grab update, something typed), and
+  // the screen to come back to.
+  let lastInput = performance.now();
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, () => { lastInput = performance.now(); }, { capture: true, passive: true });
+  window.__liveState = () => {
+    const open = (id) => { const el = document.getElementById(id); return !!(el && !el.hidden); };
+    const a = document.activeElement, typing = !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.value);
+    const jobs = [...S.jobsById.values()].some(j => ACTIVE.includes(j.state));
+    const busy = jobs || open('sheet') || open('dlg') || open('restart') || ['downloading', 'unpacking', 'installing'].includes(U.status) || typing;
+    return { idle: Math.round(performance.now() - lastInput), busy, route: { view: S.view, q: S.q || '', pack: S.pack || '', y: Math.round(view.scrollTop) } };
+  };
+  function liveRestore() {
+    let r = null; try { r = JSON.parse(QS.get('route') || 'null'); } catch {}
+    if (!r) return;
+    if (r.q) { S.q = String(r.q); qEl.value = S.q; $('#clear').hidden = false; runSearch(); }
+    else if (r.view && r.view !== S.view && $(`.nav-btn[data-view="${CSS.escape(String(r.view))}"]`)) go(String(r.view));
+    if (r.pack && S.view === 'discover') { S.pack = String(r.pack); render(); }
+    if (r.y > 0) setTimeout(() => { view.scrollTop = r.y; }, 120);
   }
   // the update row in Settings follows the updater live
   function updLine() {
@@ -654,10 +693,10 @@
     });
   }
   // the What's new sheet shows ONLY this version's changes, once, after Grab updates to it (rewrite it every release)
-  const WHATS_NEW = { version: '2.3', release: '2.3.2', lead: 'Signed and notarized: macOS opens Grab without a warning, and its permission stays put.', items: [
-    ['Signed and notarized', 'Grab is now signed and notarized by its developer, so macOS opens it without warnings and permissions stay granted across updates.'],
-    ['Grant it once more', 'Turn Grab on in App Management once more after this update, and from now on it sticks. Grab asks right after this sheet if it needs to.'],
-    ['A seal in Settings', 'Settings shows Signed next to your version of Grab when your copy is signed by its developer, read from its own signature.'],
+  const WHATS_NEW = { version: '2.4', release: '2.4.0', lead: 'Live screens: new looks and fixes reach Grab the moment they are made, with no restart.', items: [
+    ['Live interface updates', 'Grab\'s screens now update on their own within minutes, with no download, no restart and no App Management prompt.'],
+    ['Never mid-install', 'A new interface waits while an app is installing, updating or downloading, or while you are busy, and swaps in quietly on the same screen once you pause.'],
+    ['Checked, with a way back', 'Each one is verified before it runs and falls back by itself if it misbehaves. Settings shows which one you are on, with Use the built-in interface. Grab only asks GitHub for new screens and sends nothing about you.'],
   ] };
   // 2.3.2: the App Management sheet waits for What's new to close instead of replacing it
   let wnOpen = null;
@@ -772,6 +811,8 @@
     if ('sounds' in t.dataset) { S.sounds = !S.sounds; store.set('grab-sounds', S.sounds); render(); if (S.sounds && window.UISounds) UISounds.toggle(true); return; }
     if (t.dataset.appearance) { segRemember(); applyAppearance(t.dataset.appearance); render(); return; }
     if (t.dataset.whatsnew != null) { whatsNew(); return; }
+    if (t.dataset.liveBuiltin != null) { liveChoose(true); return; }
+    if (t.dataset.liveOn != null) { liveChoose(false); return; }
     if (t.dataset.updCheck != null) {
       t.disabled = true; const label = t.innerHTML; t.textContent = 'Checking';
       const u = await G.updCheck().catch(() => null); const line = $('#upd-line');
@@ -1122,6 +1163,8 @@
   (async () => {
     const [info, cat, jobs] = await Promise.all([G.info(), G.catalog(), G.jobs()]);
     S.info = info;
+    S.live = G.liveUI ? await G.liveUI().catch(() => null) : null;
+    if (LIVE_RELOAD) S.greeted = true;   // reloaded onto a new interface: no second "Updated to" toast or What's new
     document.body.classList.add(isMac() ? 'mac' : 'win');
     $('#kbd').textContent = isMac() ? '\u2318K' : 'Ctrl K';
     if (S.appearance !== 'system' && G.appearance) G.appearance(S.appearance).catch(() => {});
@@ -1129,6 +1172,7 @@
     remember(S.cat.popular);
     for (const j of jobs) { S.jobsById.set(j.id, j); S.jobsByItem.set(j.itemId, j); if (j.state === 'done' && j.verb !== 'uninstall' && j.result !== 'saved') S.installed.add(j.itemId); }
     foot(); render(); badges();
+    liveRestore();
     if (S.cat.ready) {
       G.scan(false).then(list => { if (!list || S.scan) return; S.scan = remember(list); for (const s of list) S.installed.add(s.id); badges(); if (S.view === 'updates' || S.view === 'installed') render(); else for (const s of list) refreshActions(s.id); }).catch(() => {});
       G.packs().then(p => { S.packs = p || []; for (const x of S.packs) remember(x.items); if (S.view === 'discover' && !S.q) render(); }).catch(() => {});
@@ -1139,6 +1183,6 @@
     G.ready();
     // Mac: can Grab update and remove apps? Ask when you open Grab if it cannot (and once, at the start, when unsure)
     // 2.3.2: right after an update the switch may be off again because Grab is signed by its developer now; say so
-    if (isMac()) setTimeout(async () => { const st = await checkAccess(); if (st === 'denied' || (st === 'unknown' && !store.get('grab-access-asked', 0))) accessSheet(U.justUpdated && st === 'denied' ? 'Grab is signed by its developer now, so macOS asks once more. Turn Grab on in App Management again and it stays on across every update.' : undefined) }, 1600)
+    if (isMac() && !LIVE_RELOAD) setTimeout(async () => { const st = await checkAccess(); if (st === 'denied' || (st === 'unknown' && !store.get('grab-access-asked', 0))) accessSheet(U.justUpdated && st === 'denied' ? 'Grab is signed by its developer now, so macOS asks once more. Turn Grab on in App Management again and it stays on across every update.' : undefined) }, 1600)
   })().catch(e => { console.warn('boot failed', e && e.message); G.ready(); });
 })();

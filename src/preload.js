@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('grab', {
   appearance: call('appearance'),
   exportPrefs: call('prefs:export'),
   importPrefs: call('prefs:import'),
+  liveUI: call('liveui:state'),
+  liveUIBuiltIn: call('liveui:builtin'),
   onCatalog: on('catalog'),
   onJob: on('job'),
   onScan: on('scan'),

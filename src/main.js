@@ -7,6 +7,8 @@ const { spawn } = require('child_process');
 const U = require('./util');
 const { prepare, search } = require('./search');
 const { priceOf, trialOf, PACKS } = require('./extras');
+const LiveUI = require('./liveui');
+const UIAPI = require('./uiapi');
 
 // 2.3.1: Grab's own version, from package.json (app.getVersion() is Electron's whenever Grab runs unpackaged)
 const VERSION = (() => { try { return String(require('../package.json').version); } catch { return app.getVersion(); } })();
@@ -35,6 +37,45 @@ let catalog = { ready: false, error: null, items: [], byId: new Map(), ts: 0 };
 let scanCache = null, scanning = null;
 let wingetOk = null;
 let rendererReady = false;
+
+// ---------------- 2.4: live interface updates (src/liveui.js, src/uiapi.js) ----------------
+// The window's screens (src/ui) can arrive between releases as a verified bundle from the rolling `ui-live` prerelease;
+// the main process, the preload, the installers and the updater only change with a signed release. Asked 5 s after the
+// window first loads, every 10 minutes (unref'd), and when Grab is activated or focused (at most once per 2 minutes).
+// Apply rule: a closed window opens on the new interface; a hidden or minimised one reloads on it once nothing is in
+// progress; a visible one reloads quietly only after 60 s without input and with nothing in progress (no install,
+// update, uninstall or download running, no sheet or dialog open, no Grab update downloading, nothing typed), and it
+// comes back on the same screen (`route`). Never in the self test; tests and dev runs only ask a fake server given in
+// GRAB_LIVEUI_BASE.
+const LIVE_TESTABLE = !app.isPackaged;
+const LIVE_BASE = LIVE_TESTABLE ? (process.env.GRAB_LIVEUI_BASE || '') : '';
+const LIVE_IDLE = (LIVE_TESTABLE && +process.env.GRAB_LIVEUI_IDLE_MS) || 60000;
+const LIVE_POLL = (LIVE_TESTABLE && +process.env.GRAB_LIVEUI_POLL_MS) || 15000;
+const Live = LiveUI.create({
+  app, appVersion: VERSION, repo: UIAPI.REPO, bundled: path.join(__dirname, '..'), uiDir: 'src/ui', uiApi: UIAPI.UI_API, livePaths: UIAPI.LIVE_PATHS, exclude: UIAPI.EXCLUDE, required: UIAPI.REQUIRED,
+  log: (...a) => U.log(...a), network: LIVE_BASE ? true : (app.isPackaged && !SELFTEST), base: LIVE_BASE || undefined,
+  onReady: () => liveApply('a new interface arrived'), onBad: () => liveReload('the live interface misbehaved', true),
+  // one strike: load it once more at once (a one-off passes; a broken bundle earns its second strike and is dropped)
+  onStrike: () => setTimeout(() => { if (win && !win.isDestroyed() && Live.isLive()) { U.log('live ui: loading the window again after a strike'); Live.load(win, 'index.html', { query: { live: '1' } }); } }, 300),
+}).init();
+let liveStarted = false, liveT = null;
+async function liveReload(why, force = false) {
+  if (!win || win.isDestroyed() || !Live.isStale(win)) return true;
+  let s = null;
+  try { s = await win.webContents.executeJavaScript('window.__liveState ? window.__liveState() : null', true); } catch {}
+  if (!win || win.isDestroyed() || !Live.isStale(win)) return true;
+  const hidden = !win.isVisible() || win.isMinimized();
+  const working = [...jobs.values()].some(j => ['queued', 'downloading', 'installing'].includes(j.state));
+  if (!force) { if (!s || s.busy || working) return false; if (!hidden && !(s.idle >= LIVE_IDLE)) return false; }
+  U.log('live ui: reloading the window,', why, force ? '(now)' : hidden ? '(hidden)' : '(idle)');
+  Live.load(win, 'index.html', { query: { live: '1', ...(s && s.route ? { route: JSON.stringify(s.route) } : {}) } });
+  return true;
+}
+function liveApply(why) {
+  if (liveT) return;
+  const tick = async () => { liveT = null; const done = await liveReload(why).catch(() => true); if (!done) { liveT = setTimeout(tick, LIVE_POLL); liveT.unref?.(); } };
+  liveT = setTimeout(tick, 50); liveT.unref?.();
+}
 
 // ---------------- window ----------------
 // Light, dark or follow the system (Settings, Appearance). Saved here too, so the window opens in the right colours.
@@ -72,7 +113,8 @@ function createWindow() {
     ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 18 }, backgroundColor: c.bg }
     : { titleBarStyle: 'hidden', titleBarOverlay: { color: c.bg, symbolColor: c.fg, height: 46 }, backgroundColor: c.bg, icon: path.join(__dirname, 'icon.png') };
   win = new BrowserWindow({ ...common, ...plat });
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  Live.load(win, 'index.html');
+  win.webContents.on('did-finish-load', () => { if (!liveStarted) { liveStarted = true; Live.start(); } if (Live.isStale(win)) liveApply('a newer interface is waiting'); });
   win.once('ready-to-show', () => { if (SELFTEST) return; if (b.maximized) win.maximize(); win.show(); });
   let boundsT = null; const later = () => { clearTimeout(boundsT); boundsT = setTimeout(saveBounds, 600); };
   win.on('resize', later); win.on('move', later); win.on('close', saveBounds);
@@ -547,7 +589,10 @@ ipcMain.handle('appearance', (_e, mode) => {
 // ---------------- lifecycle ----------------
 app.on('second-instance', () => { if (!win) { if (app.isReady()) createWindow(); return; } if (win.isMinimized()) win.restore(); win.show(); win.focus(); });
 app.on('window-all-closed', () => { if (!IS_MAC || SELFTEST) app.quit(); });
-app.on('activate', () => { if (!win) createWindow(); else win.show(); });
+app.on('activate', () => { if (!win) createWindow(); else win.show(); Live.poke('activated'); });
+app.on('browser-window-focus', () => Live.poke('focused'));
+ipcMain.handle('liveui:state', () => Live.info());
+ipcMain.handle('liveui:builtin', (_e, on) => { const r = Live.useBuiltIn(!!on); if (r.changed) setTimeout(() => liveReload('chosen in Settings', true), 30); return r; });
 
 app.whenReady().then(async () => {
   loadAppearance();
@@ -807,3 +852,6 @@ async function runIconScan() {
   fs.writeFileSync(process.env.GRAB_AUDIT_OUT || path.join(os.tmpdir(), 'scan.json'), JSON.stringify(rows));
   U.log('iconscan written');
 }
+
+// for the live UI end-to-end test (scripts/liveui-e2e.js)
+module.exports = { Live, liveReload, get win() { return win; } };
